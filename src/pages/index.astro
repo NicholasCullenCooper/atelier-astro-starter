@@ -1,30 +1,38 @@
 ---
 import { getCollection } from 'astro:content';
 import BaseLayout from '../layouts/BaseLayout.astro';
-import BlueprintHouse from '../components/BlueprintHouse.astro';
+import SolarpunkHomestead from '../components/SolarpunkHomestead.astro';
+import ShaderHero from '../components/ShaderHero.astro';
 import { sitePath } from '../lib/site';
 import { games } from '../data/games';
 
-const posts = await getCollection('blog');
-const decks = await getCollection('slides');
+const posts = (await getCollection('blog')).sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf());
+const decks = (await getCollection('slides')).sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf());
 ---
-<BaseLayout title="ATELIER // 01 — Architectural Personal Site">
-  <section class="pt-8 pb-6">
-    <div class="hero-top">
-      <h1 class="hero-headline font-display m-0 text-[clamp(36px,5.4vw,76px)] leading-[0.95] font-bold tracking-[-0.04em] uppercase">
-        FORM FOLLOWS FUNCTION. <span style="color:var(--red);">PLAY</span> FOLLOWS FORM.
-      </h1>
-      <p class="hero-sub">
-        Explore the residence room by room—or switch between Exploded, Assembled, and Blueprint wireframe views.
-      </p>
+<BaseLayout title="ATELIER // Interactive Essays, Slides & Games">
+  <section class="pb-4">
+    <div class="hero-mode-bar font-mono-arch">
+      <div class="hero-mode-copy">
+        <span class="hero-kicker">HERO STAGE</span>
+        <span class="hero-mode-note">Compare the 3D Solarpunk Sanctuary &amp; GLSL Shader Canvas</span>
+      </div>
+      <div class="hero-mode-toggle" role="group" aria-label="Choose hero stage">
+        <button type="button" data-hero-view="farm" aria-pressed="true">Solarpunk Sanctuary</button>
+        <button type="button" data-hero-view="shader" aria-pressed="false">GLSL Shader</button>
+      </div>
     </div>
 
-    <BlueprintHouse blogCount={posts.length} slideCount={decks.length} gameCount={games.length} />
+    <div data-hero-panel="farm">
+      <SolarpunkHomestead blogCount={posts.length} slideCount={decks.length} gameCount={games.length} />
+    </div>
+    <div data-hero-panel="shader" hidden>
+      <ShaderHero blogCount={posts.length} slideCount={decks.length} gameCount={games.length} />
+    </div>
   </section>
 
   <div class="home-index">
-    <section class="py-12">
-      <div class="font-mono-arch mb-4 text-xs font-semibold" style="color:var(--red);"><a class="section-link" href={sitePath('blog')}>Blog →</a></div>
+    <section class="py-10">
+      <div class="font-mono-arch mb-4 text-xs font-semibold" style="color:var(--blue);"><a class="section-link" href={sitePath('blog')}>Blog &amp; Scrollytelling →</a></div>
       {posts.map((post) => (
         <a
           href={sitePath('blog/' + post.id)}
@@ -35,13 +43,13 @@ const decks = await getCollection('slides');
             <span class="font-display text-2xl font-bold" transition:name={`blog-title-${post.id}`}>{post.data.title}</span>
             <span class="entry-summary">{post.data.description}</span>
           </span>
-          <span class="font-mono-arch text-xs uppercase" style="color:var(--red);">Read essay →</span>
+          <span class="font-mono-arch text-xs uppercase" style="color:var(--blue);">{post.data.gear} →</span>
         </a>
       ))}
     </section>
 
     <section class="py-8">
-      <div class="font-mono-arch mb-4 text-xs font-semibold" style="color:var(--blue);"><a class="section-link" href={sitePath('slides')}>Slides →</a></div>
+      <div class="font-mono-arch mb-4 text-xs font-semibold" style="color:var(--ochre);"><a class="section-link" href={sitePath('slides')}>Presentations →</a></div>
       {decks.map((deck) => (
         <a
           href={sitePath('slides/' + deck.id)}
@@ -52,20 +60,20 @@ const decks = await getCollection('slides');
             <span class="font-display text-2xl font-bold">{deck.data.title}</span>
             <span class="entry-summary">{deck.data.description}</span>
           </span>
-          <span class="font-mono-arch text-xs" style="color:var(--blue);">{deck.data.slideCount} SLIDES</span>
+          <span class="font-mono-arch text-xs" style="color:var(--ochre);">{deck.data.slideCount} SLIDES</span>
         </a>
       ))}
     </section>
 
     <section class="py-8">
-      <div class="font-mono-arch mb-4 text-xs font-semibold" style="color:var(--ochre);"><a class="section-link" href={sitePath('games')}>Games →</a></div>
+      <div class="font-mono-arch mb-4 text-xs font-semibold" style="color:var(--red);"><a class="section-link" href={sitePath('games')}>Mini-Games →</a></div>
       {games.map(game => (
         <a href={sitePath('games/' + game.slug)} class="flex items-baseline justify-between border-b py-5 no-underline" style="border-color:var(--hair);color:var(--ink);">
           <span>
             <span class="font-display text-2xl font-bold" transition:name={`game-title-${game.slug}`}>{game.title}</span>
             <span class="entry-summary">{game.description}</span>
           </span>
-          <span class="font-mono-arch text-xs" style="color:var(--ochre);">PLAY →</span>
+          <span class="font-mono-arch text-xs" style="color:var(--red);">PLAY →</span>
         </a>
       ))}
     </section>
@@ -74,7 +82,32 @@ const decks = await getCollection('slides');
   <script>
     import { animate, stagger, text } from 'animejs';
 
-    function runHeroAnimation() {
+    function initHomeHero() {
+      const btns = [...document.querySelectorAll<HTMLButtonElement>('[data-hero-view]')];
+      const panels = [...document.querySelectorAll<HTMLElement>('[data-hero-panel]')];
+      if (!btns.length) return;
+
+      const applyView = (view: string, persist = true) => {
+        panels.forEach((p) => { p.hidden = p.dataset.heroPanel !== view; });
+        btns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.heroView === view)));
+        if (persist) {
+          try { localStorage.setItem('atelier-hero-view', view); } catch {}
+        }
+        requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+      };
+
+      const saved = (() => { try { return localStorage.getItem('atelier-hero-view'); } catch { return null; } })();
+      if (saved === 'farm' || saved === 'shader') applyView(saved, false);
+
+      btns.forEach((btn) => {
+        if (btn.dataset.bound === 'true') return;
+        btn.dataset.bound = 'true';
+        btn.addEventListener('click', () => {
+          const v = btn.dataset.heroView || 'farm';
+          applyView(v, true);
+        });
+      });
+
       if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
       const el = document.querySelector<HTMLElement>('.hero-headline');
       if (!el || el.dataset.splitDone === 'true') return;
@@ -82,31 +115,63 @@ const decks = await getCollection('slides');
       const { words } = text.split(el, { words: { wrap: 'clip' } });
       animate(words, {
         y: ['100%', '0%'],
-        duration: 750,
+        duration: 720,
         ease: 'out(4)',
-        delay: stagger(45),
+        delay: stagger(38),
       });
     }
 
-    document.addEventListener('astro:page-load', runHeroAnimation);
+    document.addEventListener('astro:page-load', initHomeHero);
   </script>
 </BaseLayout>
 
 <style>
-  .hero-top {
+  .hero-mode-bar {
     display: flex;
     justify-content: space-between;
-    align-items: flex-end;
-    gap: 1.5rem 3rem;
+    align-items: center;
+    gap: 0.75rem 1rem;
+    flex-wrap: wrap;
+    padding-top: 1.25rem;
+    font-size: 0.68rem;
+    letter-spacing: 0.05em;
+  }
+  .hero-mode-copy {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
     flex-wrap: wrap;
   }
-  .hero-sub {
-    max-width: 36ch;
-    font-size: 0.96rem;
-    line-height: 1.5;
-    color: var(--ink-soft);
-    margin: 0;
+  .hero-kicker {
+    color: var(--blue);
+    font-weight: 700;
   }
+  .hero-mode-note {
+    color: var(--mute);
+  }
+  .hero-mode-toggle {
+    display: inline-flex;
+    padding: 0.18rem;
+    border-radius: 999px;
+    border: 1px solid var(--hair-strong);
+    background: var(--bg-elev);
+    gap: 0.18rem;
+  }
+  .hero-mode-toggle button {
+    font-size: 0.66rem;
+    text-transform: uppercase;
+    padding: 0.28rem 0.72rem;
+    border-radius: 999px;
+    color: var(--ink-soft);
+    transition: background-color 0.2s ease, color 0.2s ease;
+  }
+  .hero-mode-toggle button[aria-pressed='true'] {
+    background: var(--ink);
+    color: var(--bg);
+    font-weight: 600;
+  }
+  [data-hero-panel][hidden] { display: none; }
+
   .entry-summary { display: none; }
 
   @media (min-width: 64rem) {
@@ -115,7 +180,7 @@ const decks = await getCollection('slides');
       grid-template-columns: repeat(3, minmax(0, 1fr));
       padding-block: 2rem;
       border-top: 1.5px solid var(--hair-strong);
-      margin-top: 2rem;
+      margin-top: 1.5rem;
     }
     .home-index section { padding: 0 clamp(1.25rem, 2.3vw, 2rem); }
     .home-index section:first-child { padding-left: 0; }

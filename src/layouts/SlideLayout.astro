@@ -7,12 +7,20 @@ const { title, description, transitionName } = Astro.props;
   <slide-viewer aria-label={title} data-deck-title={title} data-transition-name={transitionName}>
     <div class="deck-frame">
       <div class="deck-pages"><slot /></div>
+      <canvas class="deck-chalk" hidden aria-label="Slide drawing annotation layer"></canvas>
     </div>
     <div class="deck-ruler" hidden aria-hidden="true">
       <div class="deck-ruler-fill"></div>
     </div>
     <aside class="deck-notes" hidden aria-live="polite">
-      <span class="notes-label font-mono-arch">SPEAKER NOTES</span>
+      <div class="notes-head font-mono-arch">
+        <span class="notes-label">SPEAKER NOTES</span>
+        <div class="timer-box">
+          <span class="timer-readout" data-timer-readout>00:00</span>
+          <button type="button" data-timer-toggle>Start</button>
+          <button type="button" data-timer-reset>Reset</button>
+        </div>
+      </div>
       <div class="notes-body"></div>
     </aside>
     <nav class="deck-controls" hidden aria-label="Slide controls">
@@ -21,15 +29,17 @@ const { title, description, transitionName } = Astro.props;
         <div class="slide-pips font-mono-arch" role="tablist" aria-label="Jump to slide"></div>
       </div>
       <div class="deck-actions">
-        <button type="button" class="font-mono-arch" data-notes-toggle aria-pressed="false" title="Toggle speaker notes (S)">Notes [S]</button>
+        <button type="button" class="font-mono-arch" data-draw-toggle aria-pressed="false" title="Toggle live chalkboard drawing (D)">Draw [D]</button>
+        <button type="button" class="font-mono-arch" data-draw-clear hidden title="Clear annotations (C)">Clear [C]</button>
+        <button type="button" class="font-mono-arch" data-notes-toggle aria-pressed="false" title="Toggle speaker notes & timer (S)">Notes [S]</button>
         <button type="button" class="font-mono-arch" data-overview aria-pressed="false" title="Toggle contact-sheet overview (G)">Overview [G]</button>
         <button type="button" class="font-mono-arch" data-present aria-pressed="false" title="Toggle fullscreen presentation mode (F)">Present [F]</button>
-        <button type="button" data-previous>← Previous</button>
+        <button type="button" data-previous>← Prev</button>
         <button type="button" data-next>Next →</button>
       </div>
     </nav>
     <p class="deck-shortcuts font-mono-arch" hidden aria-hidden="true">
-      SHORTCUTS // ← → STEP · F FULLSCREEN PRESENT · G OVERVIEW · S NOTES · SWIPE ON TOUCH
+      SHORTCUTS // ← → STEP · F PRESENT · D CHALKBOARD · ALT+CLICK ZOOM · G OVERVIEW · S NOTES &amp; TIMER
     </p>
   </slide-viewer>
 </BaseLayout>
@@ -39,19 +49,27 @@ const { title, description, transitionName } = Astro.props;
 
   class SlideViewer extends HTMLElement {
     private controller?: AbortController;
+    private timerInterval?: number;
 
     connectedCallback() {
       const slides = [...this.querySelectorAll<HTMLElement>('.deck-slide')];
       if (!slides.length) return;
+      const frame = this.querySelector<HTMLElement>('.deck-frame')!;
       const pagesWrap = this.querySelector<HTMLElement>('.deck-pages')!;
+      const chalkCanvas = this.querySelector<HTMLCanvasElement>('.deck-chalk')!;
       const controls = this.querySelector<HTMLElement>('.deck-controls')!;
       const shortcuts = this.querySelector<HTMLElement>('.deck-shortcuts')!;
       const ruler = this.querySelector<HTMLElement>('.deck-ruler')!;
       const rulerFill = this.querySelector<HTMLElement>('.deck-ruler-fill')!;
       const notesDrawer = this.querySelector<HTMLElement>('.deck-notes')!;
       const notesBody = this.querySelector<HTMLElement>('.notes-body')!;
+      const timerReadout = this.querySelector<HTMLElement>('[data-timer-readout]')!;
+      const timerToggleBtn = this.querySelector<HTMLButtonElement>('[data-timer-toggle]')!;
+      const timerResetBtn = this.querySelector<HTMLButtonElement>('[data-timer-reset]')!;
       const count = this.querySelector<HTMLElement>('.slide-count')!;
       const pipsWrap = this.querySelector<HTMLElement>('.slide-pips')!;
+      const drawBtn = this.querySelector<HTMLButtonElement>('[data-draw-toggle]')!;
+      const clearDrawBtn = this.querySelector<HTMLButtonElement>('[data-draw-clear]')!;
       const notesBtn = this.querySelector<HTMLButtonElement>('[data-notes-toggle]')!;
       const overviewBtn = this.querySelector<HTMLButtonElement>('[data-overview]')!;
       const presentBtn = this.querySelector<HTMLButtonElement>('[data-present]')!;
@@ -68,8 +86,108 @@ const { title, description, transitionName } = Astro.props;
       let overview = false;
       let notesOpen = false;
       let presenting = false;
+      let drawingMode = false;
+      let zoomed = false;
 
-      // Extract optional <aside data-notes> from each slide so they stay out of the main stage
+      // ===== PRESENTER TALK TIMER =====
+      let elapsedSecs = 0;
+      let timerRunning = false;
+      const formatTime = (s: number) => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+      const stopTimer = () => {
+        timerRunning = false;
+        window.clearInterval(this.timerInterval);
+        timerToggleBtn.textContent = 'Start';
+      };
+      timerToggleBtn.addEventListener('click', () => {
+        if (timerRunning) {
+          stopTimer();
+        } else {
+          timerRunning = true;
+          timerToggleBtn.textContent = 'Pause';
+          this.timerInterval = window.setInterval(() => {
+            elapsedSecs += 1;
+            timerReadout.textContent = formatTime(elapsedSecs);
+          }, 1000);
+        }
+      }, { signal });
+      timerResetBtn.addEventListener('click', () => {
+        stopTimer();
+        elapsedSecs = 0;
+        timerReadout.textContent = '00:00';
+      }, { signal });
+
+      // ===== LIVE CHALKBOARD DRAWING OVERLAY =====
+      const chalkCtx = chalkCanvas.getContext('2d');
+      let isDrawing = false;
+      const resizeChalk = () => {
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = frame.clientWidth || 800;
+        const h = frame.clientHeight || 450;
+        chalkCanvas.width = Math.round(w * dpr);
+        chalkCanvas.height = Math.round(h * dpr);
+        chalkCtx?.setTransform(dpr, 0, 0, dpr, 0, 0);
+      };
+      const clearChalk = () => {
+        if (!chalkCtx) return;
+        chalkCtx.clearRect(0, 0, chalkCanvas.width, chalkCanvas.height);
+      };
+      const setDrawing = (active: boolean) => {
+        drawingMode = active;
+        chalkCanvas.hidden = !drawingMode;
+        clearDrawBtn.hidden = !drawingMode;
+        drawBtn.setAttribute('aria-pressed', String(drawingMode));
+        drawBtn.textContent = drawingMode ? 'Stop Draw [D]' : 'Draw [D]';
+        if (drawingMode) resizeChalk();
+      };
+
+      chalkCanvas.addEventListener('pointerdown', (e) => {
+        if (!drawingMode || !chalkCtx) return;
+        isDrawing = true;
+        const rect = chalkCanvas.getBoundingClientRect();
+        chalkCtx.beginPath();
+        chalkCtx.moveTo(e.clientX - rect.left, e.clientY - rect.top);
+        const red = getComputedStyle(document.documentElement).getPropertyValue('--red').trim() || '#C45D3E';
+        chalkCtx.strokeStyle = red;
+        chalkCtx.lineWidth = 3.2;
+        chalkCtx.lineCap = 'round';
+        chalkCtx.lineJoin = 'round';
+      }, { signal });
+
+      chalkCanvas.addEventListener('pointermove', (e) => {
+        if (!isDrawing || !chalkCtx) return;
+        const rect = chalkCanvas.getBoundingClientRect();
+        chalkCtx.lineTo(e.clientX - rect.left, e.clientY - rect.top);
+        chalkCtx.stroke();
+      }, { signal });
+
+      window.addEventListener('pointerup', () => { isDrawing = false; }, { signal });
+      window.addEventListener('resize', () => { if (drawingMode) resizeChalk(); }, { signal });
+
+      drawBtn.addEventListener('click', () => setDrawing(!drawingMode), { signal });
+      clearDrawBtn.addEventListener('click', clearChalk, { signal });
+
+      // ===== ALT+CLICK FOCAL ZOOM =====
+      const resetZoom = () => {
+        zoomed = false;
+        pagesWrap.style.transform = '';
+        pagesWrap.style.transformOrigin = '';
+      };
+      pagesWrap.addEventListener('click', (e) => {
+        if (!e.altKey || overview) return;
+        e.preventDefault();
+        if (zoomed) {
+          resetZoom();
+        } else {
+          const rect = pagesWrap.getBoundingClientRect();
+          const ox = ((e.clientX - rect.left) / rect.width) * 100;
+          const oy = ((e.clientY - rect.top) / rect.height) * 100;
+          pagesWrap.style.transformOrigin = `${ox.toFixed(1)}% ${oy.toFixed(1)}%`;
+          pagesWrap.style.transform = 'scale(1.85)';
+          zoomed = true;
+        }
+      }, { signal });
+
+      // Extract optional <aside data-notes> from each slide
       const slideNotes = slides.map((slide) => {
         const noteEl = slide.querySelector<HTMLElement>('aside[data-notes]');
         const html = noteEl ? noteEl.innerHTML.trim() : '';
@@ -100,17 +218,54 @@ const { title, description, transitionName } = Astro.props;
         return btn;
       });
 
-      const animateSlideIn = (slide: HTMLElement) => {
-        if (reducedMotion || overview) return;
-        const targets = [...slide.children].filter((el) => !el.matches('aside[data-notes]'));
-        if (!targets.length) return;
-        animate(targets, {
-          opacity: [0, 1],
-          y: [14, 0],
-          duration: 380,
-          ease: 'out(4)',
-          delay: stagger(45),
+      // ===== FLIP AUTO-ANIMATE MORPHING BETWEEN CONSECUTIVE SLIDES =====
+      const captureMorphRects = (slide: HTMLElement) => {
+        const map = new Map<string, DOMRect>();
+        slide.querySelectorAll<HTMLElement>('[data-morph]').forEach((el) => {
+          const id = el.dataset.morph;
+          if (id) map.set(id, el.getBoundingClientRect());
         });
+        return map;
+      };
+
+      const animateSlideIn = (slide: HTMLElement, prevMorphs: Map<string, DOMRect>) => {
+        if (reducedMotion || overview) return;
+        const morphedEls = new Set<HTMLElement>();
+
+        if (prevMorphs.size > 0) {
+          slide.querySelectorAll<HTMLElement>('[data-morph]').forEach((el) => {
+            const id = el.dataset.morph;
+            const prevRect = id ? prevMorphs.get(id) : undefined;
+            if (!prevRect) return;
+            const nextRect = el.getBoundingClientRect();
+            const dx = prevRect.left - nextRect.left;
+            const dy = prevRect.top - nextRect.top;
+            const sx = prevRect.width / Math.max(nextRect.width, 1);
+            const sy = prevRect.height / Math.max(nextRect.height, 1);
+            morphedEls.add(el);
+            animate(el, {
+              translateX: [dx, 0],
+              translateY: [dy, 0],
+              scaleX: [sx, 1],
+              scaleY: [sy, 1],
+              duration: 520,
+              ease: 'out(4)',
+            });
+          });
+        }
+
+        const targets = [...slide.children].filter(
+          (el) => !el.matches('aside[data-notes]') && !morphedEls.has(el as HTMLElement)
+        );
+        if (targets.length) {
+          animate(targets, {
+            opacity: [0, 1],
+            y: [14, 0],
+            duration: 380,
+            ease: 'out(4)',
+            delay: stagger(45),
+          });
+        }
       };
 
       const renderNotes = () => {
@@ -123,6 +278,8 @@ const { title, description, transitionName } = Astro.props;
 
       const setOverview = (active: boolean) => {
         overview = active;
+        resetZoom();
+        if (overview && drawingMode) setDrawing(false);
         this.classList.toggle('is-overview', overview);
         overviewBtn.setAttribute('aria-pressed', String(overview));
         overviewBtn.textContent = overview ? 'Close [G]' : 'Overview [G]';
@@ -140,6 +297,7 @@ const { title, description, transitionName } = Astro.props;
         presentBtn.setAttribute('aria-pressed', String(presenting));
         presentBtn.textContent = presenting ? 'Exit [F]' : 'Present [F]';
         document.body.style.overflow = presenting ? 'hidden' : '';
+        if (drawingMode) resizeChalk();
       };
 
       const setPresent = async (active: boolean) => {
@@ -149,9 +307,7 @@ const { title, description, transitionName } = Astro.props;
             if (!document.fullscreenElement && this.requestFullscreen) {
               await this.requestFullscreen();
             }
-          } catch {
-            // Fixed fullscreen overlay remains active as fallback
-          }
+          } catch {}
         } else {
           applyPresentState(false);
           try {
@@ -163,13 +319,16 @@ const { title, description, transitionName } = Astro.props;
       };
 
       document.addEventListener('fullscreenchange', () => {
-        if (!document.fullscreenElement && presenting) {
-          applyPresentState(false);
-        }
+        if (!document.fullscreenElement && presenting) applyPresentState(false);
       }, { signal });
 
       const show = (index: number, updateUrl = false, shouldAnimate = true) => {
-        current = Math.max(0, Math.min(slides.length - 1, index));
+        const nextIdx = Math.max(0, Math.min(slides.length - 1, index));
+        const prevMorphs = shouldAnimate && !overview ? captureMorphRects(slides[current]) : new Map<string, DOMRect>();
+        current = nextIdx;
+        resetZoom();
+        clearChalk();
+
         if (!overview) {
           slides.forEach((slide, i) => {
             slide.hidden = current !== i;
@@ -186,7 +345,7 @@ const { title, description, transitionName } = Astro.props;
         previous.disabled = current === 0;
         next.disabled = current === slides.length - 1;
         renderNotes();
-        if (shouldAnimate) animateSlideIn(slides[current]);
+        if (shouldAnimate) animateSlideIn(slides[current], prevMorphs);
       };
 
       const showFromHash = (shouldAnimate = false) => {
@@ -202,12 +361,12 @@ const { title, description, transitionName } = Astro.props;
       presentBtn.addEventListener('click', () => void setPresent(!presenting), { signal });
       window.addEventListener('hashchange', () => showFromHash(true), { signal });
 
-      // Touch swipe navigation (ignoring interactive controls/sliders)
+      // Touch swipe navigation
       let swipeStartX = 0;
       let swipeStartY = 0;
       let swipeEligible = false;
       pagesWrap.addEventListener('pointerdown', (e) => {
-        if (e.pointerType !== 'touch' || overview) return;
+        if (e.pointerType !== 'touch' || overview || drawingMode) return;
         if (e.target instanceof Element && e.target.closest('input, button, a, [role=slider]')) return;
         swipeEligible = true;
         swipeStartX = e.clientX;
@@ -227,23 +386,14 @@ const { title, description, transitionName } = Astro.props;
         if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
         if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable=true], [role=slider], video, audio, dialog[open]')) return;
         const k = event.key.toLowerCase();
-        if (k === 'g') {
-          event.preventDefault();
-          setOverview(!overview);
-          return;
-        }
-        if (k === 's') {
-          event.preventDefault();
-          notesOpen = !notesOpen;
-          renderNotes();
-          return;
-        }
-        if (k === 'f') {
-          event.preventDefault();
-          void setPresent(!presenting);
-          return;
-        }
+        if (k === 'g') { event.preventDefault(); setOverview(!overview); return; }
+        if (k === 's') { event.preventDefault(); notesOpen = !notesOpen; renderNotes(); return; }
+        if (k === 'f') { event.preventDefault(); void setPresent(!presenting); return; }
+        if (k === 'd') { event.preventDefault(); setDrawing(!drawingMode); return; }
+        if (k === 'c' && drawingMode) { event.preventDefault(); clearChalk(); return; }
         if (event.key === 'Escape') {
+          if (zoomed) { event.preventDefault(); resetZoom(); return; }
+          if (drawingMode) { event.preventDefault(); setDrawing(false); return; }
           if (overview) { event.preventDefault(); setOverview(false); return; }
           if (presenting) { event.preventDefault(); void setPresent(false); return; }
         }
@@ -261,6 +411,7 @@ const { title, description, transitionName } = Astro.props;
     }
 
     disconnectedCallback() {
+      window.clearInterval(this.timerInterval);
       document.body.style.overflow = '';
       this.controller?.abort();
     }
@@ -278,8 +429,8 @@ const { title, description, transitionName } = Astro.props;
     margin: clamp(1.25rem, 3vw, 2.5rem) auto 0;
   }
 
-  /* Locked 16:9 stage prevents layout jumping between slides */
   .deck-frame {
+    position: relative;
     width: 100%;
     aspect-ratio: 16 / 9;
     min-height: 24rem;
@@ -292,6 +443,16 @@ const { title, description, transitionName } = Astro.props;
   .deck-pages {
     width: 100%;
     height: 100%;
+    transition: transform 0.35s var(--ease-arch);
+  }
+  .deck-chalk {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    width: 100%;
+    height: 100%;
+    cursor: crosshair;
+    touch-action: none;
   }
 
   .deck-pages :global(.deck-slide) {
@@ -339,7 +500,6 @@ const { title, description, transitionName } = Astro.props;
   .deck-pages :global(a) { color: var(--blue); text-decoration: underline; }
   .deck-pages :global(pre) { overflow-x: auto; }
 
-  /* True Fullscreen 16:9 Presentation Mode */
   slide-viewer.is-presenting,
   slide-viewer:fullscreen {
     position: fixed;
@@ -381,7 +541,6 @@ const { title, description, transitionName } = Astro.props;
     display: none;
   }
 
-  /* Contact-sheet overview grid unlocks the 16:9 frame */
   slide-viewer.is-overview .deck-frame {
     aspect-ratio: auto;
     height: auto;
@@ -411,118 +570,77 @@ const { title, description, transitionName } = Astro.props;
     border-top: 3px solid var(--blue);
     transition: transform 0.25s var(--ease-arch), border-color 0.2s ease;
   }
-  slide-viewer.is-overview .deck-pages :global(.deck-slide::after) {
-    color: var(--red);
-  }
-  slide-viewer.is-overview .deck-pages :global(.deck-slide.is-current) {
-    border-color: var(--red);
-    border-top-color: var(--red);
-  }
-  slide-viewer.is-overview .deck-pages :global(.deck-slide:hover) {
-    transform: translateY(-3px);
-  }
-  slide-viewer.is-overview .deck-pages :global(:is(h1, h2)) {
-    font-size: 1.25rem;
-    line-height: 1.1;
-  }
+  slide-viewer.is-overview .deck-pages :global(.deck-slide::after) { color: var(--red); }
+  slide-viewer.is-overview .deck-pages :global(.deck-slide.is-current) { border-color: var(--red); border-top-color: var(--red); }
+  slide-viewer.is-overview .deck-pages :global(.deck-slide:hover) { transform: translateY(-3px); }
+  slide-viewer.is-overview .deck-pages :global(:is(h1, h2)) { font-size: 1.25rem; line-height: 1.1; }
   slide-viewer.is-overview .deck-pages :global(p),
-  slide-viewer.is-overview .deck-pages :global(ul) {
-    font-size: 0.78rem;
-    line-height: 1.4;
-  }
+  slide-viewer.is-overview .deck-pages :global(ul) { font-size: 0.78rem; line-height: 1.4; }
 
-  /* Architectural progress ruler */
-  .deck-ruler {
-    height: 3px;
-    background: var(--hair);
-    width: 100%;
-  }
-  .deck-ruler-fill {
-    height: 100%;
-    background: var(--red);
-    width: 0;
-    transition: width 0.35s var(--ease-arch);
-  }
+  .deck-ruler { height: 3px; background: var(--hair); width: 100%; }
+  .deck-ruler-fill { height: 100%; background: var(--red); width: 0; transition: width 0.35s var(--ease-arch); }
 
-  /* Speaker notes drawer */
   .deck-notes {
     border-bottom: 1px dashed var(--hair-strong);
     background: var(--bg);
     padding: 0.85rem 1.1rem;
     display: grid;
-    gap: 0.35rem;
+    gap: 0.45rem;
   }
-  .notes-label {
-    font-size: 0.68rem;
-    color: var(--red);
-    font-weight: 700;
-    letter-spacing: 0.06em;
+  .notes-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
   }
-  .notes-body {
-    font-size: 0.88rem;
+  .notes-label { font-size: 0.68rem; color: var(--red); font-weight: 700; letter-spacing: 0.06em; }
+  .timer-box { display: flex; align-items: center; gap: 0.4rem; font-size: 0.7rem; }
+  .timer-readout { font-weight: 700; color: var(--blue); min-width: 3.2rem; }
+  .timer-box button {
+    font-size: 0.64rem;
+    text-transform: uppercase;
+    border: 1px solid var(--hair);
+    border-radius: 999px;
+    padding: 0.16rem 0.5rem;
     color: var(--ink-soft);
-    line-height: 1.5;
-    max-width: 72ch;
   }
-  .notes-body :global(.notes-empty) {
-    color: var(--mute);
-    font-style: italic;
-  }
+  .notes-body { font-size: 0.88rem; color: var(--ink-soft); line-height: 1.5; max-width: 72ch; }
+  .notes-body :global(.notes-empty) { color: var(--mute); font-style: italic; }
 
   .deck-controls, .deck-meta, .deck-actions, .slide-pips {
     display: flex;
     align-items: center;
-    gap: .5rem;
+    gap: .45rem;
     flex-wrap: wrap;
   }
   .deck-controls { justify-content: space-between; padding-block: .85rem; gap: .75rem; }
   .slide-count { font-size: .78rem; color: var(--mute); }
-  .slide-pips :global(.slide-pip) {
-    font-size: .7rem;
-    padding: .2rem .42rem;
-    border: 1px solid var(--hair);
-    color: var(--mute);
-  }
-  .slide-pips :global(.slide-pip[aria-current="true"]) {
-    border-color: var(--red);
-    color: var(--red);
-    font-weight: 700;
-  }
-  .deck-actions button { border: 1px solid var(--hair-strong); padding: .5rem .85rem; font-size: .82rem; }
+  .slide-pips :global(.slide-pip) { font-size: .7rem; padding: .2rem .42rem; border: 1px solid var(--hair); color: var(--mute); }
+  .slide-pips :global(.slide-pip[aria-current="true"]) { border-color: var(--red); color: var(--red); font-weight: 700; }
+  .deck-actions button { border: 1px solid var(--hair-strong); border-radius: 999px; padding: .42rem .78rem; font-size: .78rem; }
   .deck-actions button[data-overview],
   .deck-actions button[data-notes-toggle],
-  .deck-actions button[data-present] {
-    font-size: .72rem;
+  .deck-actions button[data-present],
+  .deck-actions button[data-draw-toggle],
+  .deck-actions button[data-draw-clear] {
+    font-size: .68rem;
     text-transform: uppercase;
     border-color: var(--hair);
   }
-  .deck-actions button[aria-pressed="true"] {
-    background: var(--red);
-    border-color: var(--red);
-    color: #FFF;
-  }
+  .deck-actions button[aria-pressed="true"] { background: var(--red); border-color: var(--red); color: #FFF; }
   .deck-actions button[data-next] { background: var(--ink); color: var(--bg); }
   .deck-actions button:disabled { opacity: .4; cursor: default; }
 
-  .deck-shortcuts {
-    font-size: 0.68rem;
-    color: var(--mute);
-    letter-spacing: 0.04em;
-    margin: 0;
-  }
+  .deck-shortcuts { font-size: 0.66rem; color: var(--mute); letter-spacing: 0.04em; margin: 0; }
 
   @media (max-width: 44rem) {
-    .deck-frame {
-      aspect-ratio: auto;
-      height: 62svh;
-      max-height: none;
-    }
+    .deck-frame { aspect-ratio: auto; height: 62svh; max-height: none; }
   }
-
   @media print {
     .deck-frame { aspect-ratio: auto; height: auto; max-height: none; overflow: visible; border: 0; }
     .deck-pages :global(.deck-slide[hidden]) { display: flex !important; }
     .deck-pages :global(.deck-slide) { height: auto; min-height: 90vh; break-after: page; overflow: visible; }
-    .deck-controls, .deck-ruler, .deck-notes, .deck-shortcuts { display: none !important; }
+    .deck-controls, .deck-ruler, .deck-notes, .deck-shortcuts, .deck-chalk { display: none !important; }
   }
 </style>

@@ -1,0 +1,25 @@
+---
+title: "How Scrollytelling Works Without a Backend"
+description: "Pinning reactive visuals beside scrolling prose with IntersectionObserver, paired with Gwern-style hover link previews and sidenotes."
+date: 2026-11-29
+gear: mdx
+tags: ["scrollytelling", "mdx", "ux", "static-sites"]
+---
+import ScrollyEssay from '../../components/ScrollyEssay';
+import Sidenote from '../../components/Sidenote.astro';
+
+The best visual essays on the web—from *The Pudding* to Bartosz Ciechanowski—treat the browser as a native storytelling medium rather than a PDF viewer.<Sidenote id="1">The Pudding popularized this pattern with Scrollama, an IntersectionObserver-based library that avoids firing expensive callbacks on every single scroll pixel.</Sidenote>
+
+## Scroll-Synced Narrative & Sticky Visuals
+
+Scroll down through the four steps below (or click any step directly). Notice how the chart on the right stays pinned in view and smoothly transitions its state as each paragraph crosses the center of the viewport:
+
+<ScrollyEssay client:visible />
+
+## Hypertext Previews & Connected Notes
+
+Hover over any internal link on this site—like [Swiss Grids, Optical Balance & Breaking the Box](/blog/swiss-grids-optical-balance/), the [Bauhaus Geometry in 60fps](/slides/bauhaus-60fps/) slide deck, or [Cantilever](/games/cantilever/)—to pop up a live preview card without losing your place in the essay.<Sidenote id="2">Every preview card is served from a single static <code>link-previews.json</code> file generated at Astro build time—zero external API calls.</Sidenote>
+
+## Bringing It Into Your Own Posts
+
+Because `<ScrollyEssay />` and `<Sidenote />` are plain Astro/React components, you can drop them into any `.mdx` post while keeping standard `.md` notes like [Zero-Backend Publishing Notes](/blog/zero-backend-publishing/) at 0 KB of client-side JavaScript.

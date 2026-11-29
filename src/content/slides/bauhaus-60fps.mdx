@@ -1,65 +1,78 @@
 ---
 title: "Bauhaus Geometry in 60fps"
-description: "Five slides on Swiss typography, Prairie cantilevers, and embedding live interactive components inside Markdown decks."
-date: 2026-11-28
-slideCount: 5
+description: "Six slides showcasing FLIP Auto-Animate morphs, Magic-Move code diffs, live chalkboard drawing, and interactive MDX components."
+date: 2026-11-29
+slideCount: 6
 ---
 import BauhausSlideCanvas from '../../components/BauhausSlideCanvas';
+import MagicMoveCode from '../../components/MagicMoveCode';
+
+<div data-morph="accent-bar" style="width:72px;height:6px;background:var(--red);"></div>
 
 # Bauhaus Geometry in 60fps
 
-Primary forms, exposed 12-column grids, and MIT-licensed motion (**Anime.js v4** + **Motion**) compiled into a single static GitHub or GitLab Pages artifact.
+Primary forms, locked `16:9` stages, FLIP Auto-Animate morphing, and MIT-licensed motion compiled into a single static Pages artifact.
 
 <aside data-notes>
-Open by emphasizing that this entire presentation is a plain MDX file split at build time—zero external slide SaaS, zero CSS leaking into the blog. Press G to show the contact-sheet overview or F to go fullscreen.
+Press F for true browser fullscreen, D to draw live annotations on the slide, Alt+Click to zoom into any detail, or start the presenter timer on the right.
 </aside>
 
 ---
+
+<div data-morph="accent-bar" style="width:240px;height:6px;background:var(--blue);align-self:flex-end;"></div>
 
 ## Type Is the Structural Beam
 
-Pair oversized `Space Grotesk` display headlines with `JetBrains Mono` coordinates so typographic scale carries the entire layout—no decorative cards or drop shadows required.
+Watch the top color bar morph smoothly between slides via `data-morph="accent-bar"`—zero external presentation framework required.
 
-- **Display:** Tight tracking (`-0.055em`), architectural weight, high contrast
-- **Body:** Generous measure (`54ch` max) for effortless room readability
-- **Metadata:** Tabular monospace for slide numbers, dates, and coordinates
+- **Display:** Tight tracking (`-0.045em`), high-contrast hierarchy
+- **Body:** Generous measure (`60ch`) inside a locked `16:9` frame
+- **Presenter Tools:** Built-in timer, chalkboard (`D`), and `Alt+Click` zoom
 
 <aside data-notes>
-Point out that every slide inherits the site's self-hosted variable fonts and Limestone/Slate theme tokens automatically.
+Point out how the accent bar physically glided and stretched across the slide via FLIP Auto-Animate when you stepped from Slide 1 to Slide 2.
 </aside>
 
 ---
 
-## Prairie Cantilevers Break the Box
+## Magic-Move Code Walkthroughs
 
-Frank Lloyd Wright anchored every house to a grounded vertical masonry hearth, then projected bold horizontal planes outward to create tension and momentum.
+Step through progressive code diffs right inside a Markdown slide without leaving the deck:
 
-- **Anchor:** Sticky header + vertical structural rail
-- **Project:** Full-bleed horizontal bands and asymmetrical slabs
-- **Isolate:** Each route loads only the CSS and JS it actually needs
+<MagicMoveCode client:visible />
 
 <aside data-notes>
-Connect this slide directly back to the 3D Fallingwater wireframe on the homepage—same architectural vocabulary in 2D slide form.
+Click 01 → 02 → 03 or Next Diff to walk the audience through adding data-morph and a live MDX island line by line.
 </aside>
 
 ---
 
-## Live Components Inside Markdown Decks
+## Live Interactive Components on Slides
 
-Because decks compile through MDX, any slide can drop in a live React, Canvas, or Three.js island right between Markdown headings:
+Any `.mdx` slide can mount a React, Canvas, or Three.js island directly between headings:
 
 <BauhausSlideCanvas client:visible />
 
 <aside data-notes>
-Click the Kandinsky / Dessau / Prairie presets or drag the rotation slider live during your talk to demonstrate real-time interactivity inside a static Markdown deck.
+Click Kandinsky / Dessau / Prairie or drag the rotation slider live during your talk—press D to circle elements with the chalkboard pen.
+</aside>
+
+---
+
+## Alt+Click Zoom & Chalkboard
+
+Try holding **Option / Alt + Click** anywhere on this slide to zoom `1.85×` into a detail, or press **`D`** to sketch directly over the stage (`C` clears).
+
+<aside data-notes>
+Alt+Click zoom is modeled on Reveal.js zoom.js—ideal when showing dense architecture diagrams or code to the back row.
 </aside>
 
 ---
 
 ## One Repo. Zero External Services.
 
-Push to `main` → CI runs `astro build && npx pagefind --site dist` → your blog, presentations, mini-games, and static search index deploy together for free.
+Push to `main` → CI builds Astro + Pagefind → essays, scrollytelling, slides, and games deploy together for free on GitHub or GitLab Pages.
 
 <aside data-notes>
-Wrap up by reminding the audience that printing this URL (Cmd+P) automatically expands all five slides into a clean print-ready PDF handout.
+Printing this URL (Cmd+P) automatically expands all six slides into a clean, print-ready PDF handout with speaker notes and UI hidden.
 </aside>

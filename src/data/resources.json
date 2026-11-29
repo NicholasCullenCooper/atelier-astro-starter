@@ -1,0 +1,52 @@
+[
+  {
+    "id": "static-search",
+    "category": "Websites",
+    "title": "Add search to a static site",
+    "provider": "Pagefind",
+    "url": "https://pagefind.app/docs/",
+    "keywords": "pagefind wasm index search",
+    "note": "Run the indexer against the finished HTML. If the index builds but there’s nowhere to type a query, the missing step is adding the search UI.",
+    "cta": "Open quick start"
+  },
+  {
+    "id": "browser-slides",
+    "category": "Presentations",
+    "title": "Build a browser slide deck",
+    "provider": "reveal.js",
+    "url": "https://revealjs.com/installation/",
+    "keywords": "slides slideshow revealjs",
+    "note": "Start in Basic Setup. Open the example deck and change the first slide. That’s enough to see how a local deck behaves before choosing plugins or a theme.",
+    "cta": "Open installation guide"
+  },
+  {
+    "id": "content-collection",
+    "category": "Websites",
+    "title": "Collect Markdown entries in Astro",
+    "provider": "Astro",
+    "url": "https://docs.astro.build/en/guides/content-collections/",
+    "keywords": "astro markdown mdx schema",
+    "note": "Use a build-time collection for a folder of notes. Start with a title and date, then render two entries before adding more fields to the schema.",
+    "cta": "Open collections guide"
+  },
+  {
+    "id": "python-project",
+    "category": "Python",
+    "title": "Start a Python project",
+    "provider": "uv",
+    "url": "https://docs.astral.sh/uv/guides/projects/",
+    "keywords": "python uv virtualenv pyproject",
+    "note": "Start at Creating a new project. Come back to Project structure when you’re deciding what to commit and what belongs only on your machine.",
+    "cta": "Open project guide"
+  },
+  {
+    "id": "slide-markup",
+    "category": "Presentations",
+    "title": "Nest a detour inside a slide deck",
+    "provider": "reveal.js",
+    "url": "https://revealjs.com/markup/",
+    "keywords": "vertical slides presentation markup",
+    "note": "Use horizontal slides for the main argument and a vertical stack for an optional example. Try one detour and check that you can find your way back during a talk.",
+    "cta": "Open markup guide"
+  }
+]

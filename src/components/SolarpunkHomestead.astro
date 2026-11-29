@@ -1,0 +1,1840 @@
+---
+import { sitePath } from '../lib/site';
+
+interface Props {
+  blogCount: number;
+  slideCount: number;
+  gameCount: number;
+}
+const { blogCount, slideCount, gameCount } = Astro.props;
+
+const plots = [
+  {
+    id: 'conservatory',
+    code: '01',
+    name: 'Botanical Conservatory',
+    section: 'Blog & Scrollytelling',
+    summary: `${blogCount} interactive essays & scrollytelling field notes grown beneath verdigris glass arches and a sunlit lantern cupola.`,
+    href: sitePath('blog'),
+    cta: 'Enter Conservatory →',
+    accent: '#28745B',
+  },
+  {
+    id: 'barn',
+    code: '02',
+    name: 'Agrivoltaic Barn',
+    section: 'Slide Decks',
+    summary: `${slideCount} interactive presentations with Auto-Animate morphing and live chalkboard housed under curved glulam solar rafters.`,
+    href: sitePath('slides'),
+    cta: 'Open Solar Barn →',
+    accent: '#D18E1F',
+  },
+  {
+    id: 'windmill',
+    code: '03',
+    name: 'Helical Wind Studio',
+    section: 'Mini-Games',
+    summary: `${gameCount} playable browser toys—Sungrid and Cantilever—beside the twisting helical turbine and overshot waterwheel.`,
+    href: sitePath('games'),
+    cta: 'Enter Studio →',
+    accent: '#C45D3E',
+  },
+  {
+    id: 'orchard',
+    code: '04',
+    name: 'Seed Library Pavilion',
+    section: 'Reading List',
+    summary: 'Dated books and margin notes sheltered inside an open-air cedar pavilion beneath the blossoming orchard and beehives.',
+    href: sitePath('reading'),
+    cta: 'Browse Reading →',
+    accent: '#28745B',
+  },
+  {
+    id: 'shed',
+    code: '05',
+    name: 'Cistern & Pergola Shed',
+    section: 'Resources',
+    summary: 'Curated tools, setup guides, and bookmarks tucked beside the copper rainwater cistern and vine-draped pergola.',
+    href: sitePath('resources'),
+    cta: 'Open Resources →',
+    accent: '#C45D3E',
+  },
+];
+---
+<solarpunk-homestead class="sp-stage" data-plots={JSON.stringify(plots)}>
+  <div class="sp-topbar font-mono-arch">
+    <div class="sp-brand">
+      <span class="sp-dot" aria-hidden="true"></span>
+      <span id="spSkyLabel">LOCAL SUN // SYNCING…</span>
+    </div>
+
+    <div class="sp-sun-wrap">
+      <button type="button" data-sp-live aria-pressed="true" title="Sync sunlight to your local clock">Live</button>
+      <label class="sp-sun-control" title="Scrub time of day across the valley">
+        <span>SUN ARC</span>
+        <input type="range" id="spSunRange" min="0" max="23.75" step="0.25" value="12.5" aria-label="Sun arc time of day" />
+      </label>
+    </div>
+
+    <div class="sp-utils">
+      <button type="button" data-sp-reset>Overview [0]</button>
+      <button type="button" data-sp-expand aria-pressed="false">Expand</button>
+    </div>
+  </div>
+
+  <div class="sp-viewport">
+    <canvas class="sp-canvas"></canvas>
+    <p class="sp-fallback font-mono-arch" hidden></p>
+
+    <aside class="sp-inspector" aria-live="polite">
+      <div class="sp-insp-code font-mono-arch" id="spInspCode">VALLEY // ALL LANDMARKS</div>
+      <h2 class="sp-insp-title font-display" id="spInspTitle">Sunstead Sanctuary</h2>
+      <p class="sp-insp-desc" id="spInspDesc">
+        Lit in real time by your local sun. Drag to orbit, scroll to zoom, or click any landmark—or keys 1–5—to glide inside.
+      </p>
+      <div class="sp-insp-actions font-mono-arch">
+        <a id="spInspLink" href={sitePath('blog')} class="sp-enter" hidden>Step Inside →</a>
+        <button type="button" id="spBackBtn" class="sp-back" hidden>← Full Valley</button>
+      </div>
+    </aside>
+
+    <div class="sp-hint font-mono-arch" aria-hidden="true">
+      KEYS 1–5 LANDMARKS · DRAG TO ORBIT · SCROLL TO ZOOM · CLICK TO ENTER
+    </div>
+  </div>
+
+  <nav class="sp-plot-bar font-mono-arch" aria-label="Sanctuary landmarks">
+    {plots.map((plot) => (
+      <button type="button" class="sp-plot-btn" data-plot-select={plot.id} aria-pressed="false">
+        <span class="sp-plot-num" style={`color:${plot.accent};`}>{plot.code}</span>
+        <span class="sp-plot-meta">
+          <strong>{plot.name}</strong>
+          <small>{plot.section}</small>
+        </span>
+      </button>
+    ))}
+  </nav>
+</solarpunk-homestead>
+
+<script>
+  interface PlotMeta {
+    id: string;
+    code: string;
+    name: string;
+    section: string;
+    summary: string;
+    href: string;
+    cta: string;
+    accent: string;
+  }
+
+  class SolarpunkHomestead extends HTMLElement {
+    private controller?: AbortController;
+    private rafId: number | null = null;
+
+    connectedCallback() {
+      this.controller?.abort();
+      const controller = new AbortController();
+      this.controller = controller;
+      void this.initThree(controller.signal);
+    }
+
+    disconnectedCallback() {
+      if (this.rafId !== null) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+      document.body.style.overflow = '';
+      this.controller?.abort();
+    }
+
+    private async initThree(signal: AbortSignal) {
+      const canvas = this.querySelector<HTMLCanvasElement>('.sp-canvas');
+      const fallback = this.querySelector<HTMLElement>('.sp-fallback');
+      const sunRange = this.querySelector<HTMLInputElement>('#spSunRange');
+      const liveBtn = this.querySelector<HTMLButtonElement>('[data-sp-live]');
+      const skyLabel = this.querySelector<HTMLElement>('#spSkyLabel');
+      const inspCode = this.querySelector<HTMLElement>('#spInspCode');
+      const inspTitle = this.querySelector<HTMLElement>('#spInspTitle');
+      const inspDesc = this.querySelector<HTMLElement>('#spInspDesc');
+      const inspLink = this.querySelector<HTMLAnchorElement>('#spInspLink');
+      const backBtn = this.querySelector<HTMLButtonElement>('#spBackBtn');
+      const resetBtn = this.querySelector<HTMLButtonElement>('[data-sp-reset]');
+      const expandBtn = this.querySelector<HTMLButtonElement>('[data-sp-expand]');
+      const plotBtns = [...this.querySelectorAll<HTMLButtonElement>('[data-plot-select]')];
+
+      if (!canvas || !fallback) return;
+      const plots: PlotMeta[] = JSON.parse(this.dataset.plots || '[]');
+      const plotMap = new Map(plots.map((p) => [p.id, p]));
+
+      let THREE: typeof import('three');
+      try {
+        THREE = await import('three');
+      } catch {
+        fallback.hidden = false;
+        fallback.textContent = 'Run "npm install" to enable the 3D Solarpunk Sanctuary.';
+        return;
+      }
+      if (signal.aborted) return;
+
+      let renderer: import('three').WebGLRenderer;
+      try {
+        renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+      } catch {
+        fallback.hidden = false;
+        fallback.textContent = 'WebGL is unavailable on this device. Use the links below to explore.';
+        return;
+      }
+
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.08;
+
+      const scene = new THREE.Scene();
+      const fog = new THREE.FogExp2(0xe6f0e2, 0.011);
+      scene.fog = fog;
+      const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 220);
+
+      // ===== PROCEDURAL CANVAS TEXTURES (ZERO EXTERNAL ASSETS) =====
+      const makeCanvasTex = (w: number, h: number, draw: (ctx: CanvasRenderingContext2D, w: number, h: number) => void, repeatX = 1, repeatY = 1) => {
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        const ctx = c.getContext('2d');
+        if (ctx) draw(ctx, w, h);
+        const tex = new THREE.CanvasTexture(c);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.wrapS = THREE.RepeatWrapping;
+        tex.wrapT = THREE.RepeatWrapping;
+        tex.repeat.set(repeatX, repeatY);
+        tex.anisotropy = 4;
+        return tex;
+      };
+
+      const solarTex = makeCanvasTex(256, 256, (ctx, w, h) => {
+        ctx.fillStyle = '#132c3d';
+        ctx.fillRect(0, 0, w, h);
+        const cols = 4;
+        const rows = 8;
+        const cw = w / cols;
+        const ch = h / rows;
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const g = ctx.createLinearGradient(c * cw, r * ch, (c + 1) * cw, (r + 1) * ch);
+            g.addColorStop(0, '#183a50');
+            g.addColorStop(1, '#102536');
+            ctx.fillStyle = g;
+            ctx.fillRect(c * cw + 2, r * ch + 2, cw - 4, ch - 4);
+            // Micro busbar lines
+            ctx.fillStyle = 'rgba(215, 165, 84, 0.34)';
+            ctx.fillRect(c * cw + cw * 0.33, r * ch + 2, 1.2, ch - 4);
+            ctx.fillRect(c * cw + cw * 0.66, r * ch + 2, 1.2, ch - 4);
+          }
+        }
+        ctx.strokeStyle = '#c89232';
+        ctx.lineWidth = 3;
+        for (let c = 0; c <= cols; c++) {
+          ctx.beginPath();
+          ctx.moveTo(c * cw, 0);
+          ctx.lineTo(c * cw, h);
+          ctx.stroke();
+        }
+      }, 2, 2);
+
+      const timberTex = makeCanvasTex(256, 256, (ctx, w, h) => {
+        ctx.fillStyle = '#d9c3a3';
+        ctx.fillRect(0, 0, w, h);
+        const planks = 8;
+        const ph = h / planks;
+        for (let i = 0; i < planks; i++) {
+          const shade = 205 + ((i * 19) % 24) - 12;
+          ctx.fillStyle = `rgb(${shade + 12}, ${shade - 8}, ${shade - 36})`;
+          ctx.fillRect(0, i * ph, w, ph - 1.5);
+          ctx.strokeStyle = 'rgba(92, 62, 38, 0.16)';
+          ctx.lineWidth = 1;
+          for (let g = 0; g < 5; g++) {
+            ctx.beginPath();
+            const gy = i * ph + (g + 0.5) * (ph / 5);
+            ctx.moveTo(0, gy);
+            ctx.bezierCurveTo(w * 0.33, gy + 2, w * 0.66, gy - 2, w, gy);
+            ctx.stroke();
+          }
+          ctx.fillStyle = 'rgba(78, 52, 32, 0.35)';
+          ctx.fillRect(0, (i + 1) * ph - 1.5, w, 1.5);
+        }
+      }, 2, 2);
+
+      const stoneTex = makeCanvasTex(256, 256, (ctx, w, h) => {
+        ctx.fillStyle = '#cfc5b2';
+        ctx.fillRect(0, 0, w, h);
+        const rows = 6;
+        const rh = h / rows;
+        for (let r = 0; r < rows; r++) {
+          const offset = (r % 2) * 32;
+          for (let x = -32; x < w + 32; x += 64) {
+            const v = 196 + ((r * 17 + x * 7) % 22) - 10;
+            ctx.fillStyle = `rgb(${v + 8}, ${v}, ${v - 16})`;
+            ctx.fillRect(x + offset + 2, r * rh + 2, 60, rh - 4);
+          }
+        }
+      }, 2, 1);
+
+      const glassGridTex = makeCanvasTex(256, 256, (ctx, w, h) => {
+        ctx.fillStyle = '#d7f3ea';
+        ctx.fillRect(0, 0, w, h);
+        ctx.strokeStyle = 'rgba(34, 102, 80, 0.32)';
+        ctx.lineWidth = 3;
+        for (let x = 0; x <= w; x += 64) {
+          ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke();
+        }
+        for (let y = 0; y <= h; y += 42.6) {
+          ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+        }
+      }, 3, 2);
+
+      const glowSpriteTex = makeCanvasTex(128, 128, (ctx, w, h) => {
+        const g = ctx.createRadialGradient(w / 2, h / 2, 2, w / 2, h / 2, w / 2);
+        g.addColorStop(0, 'rgba(255, 250, 224, 1)');
+        g.addColorStop(0.32, 'rgba(255, 220, 140, 0.65)');
+        g.addColorStop(1, 'rgba(255, 200, 110, 0)');
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, w, h);
+      });
+
+      // ===== RAYLEIGH-INSPIRED ATMOSPHERIC SKY DOME + SOLAR SCATTERING HALO =====
+      const skyUniforms = {
+        uTop: { value: new THREE.Color(0x5ea5bd) },
+        uHorizon: { value: new THREE.Color(0xe6f1e2) },
+        uBottom: { value: new THREE.Color(0xc5d8c8) },
+        uSunDir: { value: new THREE.Vector3(0.2, 0.7, -0.6).normalize() },
+        uSunColor: { value: new THREE.Color(0xffe6a8) },
+        uSunStrength: { value: 0.75 },
+      };
+      const skyDome = new THREE.Mesh(
+        new THREE.SphereGeometry(110, 40, 28),
+        new THREE.ShaderMaterial({
+          side: THREE.BackSide,
+          depthWrite: false,
+          fog: false,
+          uniforms: skyUniforms,
+          vertexShader: `
+            varying vec3 vDir;
+            void main() {
+              vec4 wp = modelMatrix * vec4(position, 1.0);
+              vDir = normalize(wp.xyz);
+              gl_Position = projectionMatrix * viewMatrix * wp;
+            }
+          `,
+          fragmentShader: `
+            uniform vec3 uTop;
+            uniform vec3 uHorizon;
+            uniform vec3 uBottom;
+            uniform vec3 uSunDir;
+            uniform vec3 uSunColor;
+            uniform float uSunStrength;
+            varying vec3 vDir;
+            void main() {
+              vec3 d = normalize(vDir);
+              float h = d.y;
+              vec3 col = h >= 0.0
+                ? mix(uHorizon, uTop, pow(clamp(h, 0.0, 1.0), 0.58))
+                : mix(uHorizon, uBottom, clamp(-h * 3.2, 0.0, 1.0));
+              float sunAmt = max(dot(d, normalize(uSunDir)), 0.0);
+              float halo = pow(sunAmt, 10.0) * 0.42 + pow(sunAmt, 120.0) * 1.1;
+              col += uSunColor * halo * uSunStrength;
+              gl_FragColor = vec4(col, 1.0);
+            }
+          `,
+        })
+      );
+      scene.add(skyDome);
+
+      // Moon & Twinkling Starfield
+      const moonOrb = new THREE.Mesh(
+        new THREE.SphereGeometry(1.15, 20, 20),
+        new THREE.MeshBasicMaterial({ color: 0xe6f0ff, fog: false })
+      );
+      scene.add(moonOrb);
+
+      const starCount = 260;
+      const starPositions = new Float32Array(starCount * 3);
+      for (let i = 0; i < starCount; i++) {
+        const th = Math.random() * Math.PI * 2;
+        const ph = Math.random() * Math.PI * 0.46;
+        const r = 88;
+        starPositions[i * 3] = r * Math.sin(ph) * Math.cos(th);
+        starPositions[i * 3 + 1] = r * Math.cos(ph) + 4;
+        starPositions[i * 3 + 2] = r * Math.sin(ph) * Math.sin(th);
+      }
+      const starGeo = new THREE.BufferGeometry();
+      starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
+      const starMat = new THREE.PointsMaterial({ color: 0xfef3c7, size: 0.48, transparent: true, opacity: 0, fog: false });
+      scene.add(new THREE.Points(starGeo, starMat));
+
+      // Soft Drifting Painterly Clouds
+      const clouds: Array<{ group: import('three').Group; speed: number }> = [];
+      const cloudMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.96, transparent: true, opacity: 0.8, fog: false });
+      for (let c = 0; c < 6; c++) {
+        const cg = new THREE.Group();
+        const puffs = [
+          { s: [2.6, 0.72, 1.5], p: [0, 0, 0] },
+          { s: [1.8, 0.92, 1.2], p: [1.2, 0.24, 0.15] },
+          { s: [1.6, 0.68, 1.15], p: [-1.3, -0.05, -0.1] },
+          { s: [1.2, 0.58, 0.9], p: [0.3, 0.36, -0.3] },
+        ];
+        puffs.forEach((pf) => {
+          const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.82, 2), cloudMat);
+          m.scale.set(pf.s[0], pf.s[1], pf.s[2]);
+          m.position.set(pf.p[0], pf.p[1], pf.p[2]);
+          cg.add(m);
+        });
+        cg.position.set(-34 + c * 14, 12.5 + (c % 3) * 1.9, -24 + (c % 3) * 13);
+        scene.add(cg);
+        clouds.push({ group: cg, speed: 0.18 + (c % 3) * 0.07 });
+      }
+
+      // ===== LIGHTING =====
+      const hemi = new THREE.HemisphereLight(0xd9f4ea, 0x45634b, 0.95);
+      scene.add(hemi);
+
+      const sunLight = new THREE.DirectionalLight(0xfff5dc, 1.75);
+      sunLight.castShadow = true;
+      sunLight.shadow.mapSize.set(2048, 2048);
+      sunLight.shadow.camera.near = 2;
+      sunLight.shadow.camera.far = 75;
+      const sd = 17;
+      sunLight.shadow.camera.left = -sd;
+      sunLight.shadow.camera.right = sd;
+      sunLight.shadow.camera.top = sd;
+      sunLight.shadow.camera.bottom = -sd;
+      sunLight.shadow.bias = -0.0004;
+      sunLight.shadow.normalBias = 0.025;
+      scene.add(sunLight);
+
+      const rimFill = new THREE.DirectionalLight(0x9bd4cb, 0.35);
+      rimFill.position.set(-14, 7, -14);
+      scene.add(rimFill);
+
+      const conservatoryGlow = new THREE.PointLight(0xffbe55, 0.3, 15, 1.6);
+      conservatoryGlow.position.set(-0.7, 2.2, -0.2);
+      scene.add(conservatoryGlow);
+
+      const barnGlow = new THREE.PointLight(0xffb454, 0.2, 13, 1.6);
+      barnGlow.position.set(3.5, 1.5, -1.7);
+      scene.add(barnGlow);
+
+      const pavilionGlow = new THREE.PointLight(0xffc970, 0.2, 11, 1.6);
+      pavilionGlow.position.set(4.1, 1.1, 2.5);
+      scene.add(pavilionGlow);
+
+      const world = new THREE.Group();
+      scene.add(world);
+
+      // ===== ORGANIC SCULPTED TERRACED VALLEY =====
+      const ISLAND_R = 10.6;
+      const streamCenterX = (z: number) => 1.55 + Math.sin(z * 0.36) * 0.95 + z * 0.12;
+
+      const smoothstep = (e0: number, e1: number, x: number) => {
+        const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+        return t * t * (3 - 2 * t);
+      };
+
+      const terrainHeight = (x: number, z: number) => {
+        // Gentle terraced plateaus rising to NW wind ridge and descending to SE pond
+        const nwDist = Math.hypot(x + 2.8, z + 2.8);
+        const upperTerrace = (1 - smoothstep(2.8, 4.9, nwDist)) * 1.45;
+        const midDist = Math.hypot(x + 0.5, z + 0.6);
+        const midTerrace = (1 - smoothstep(4.6, 7.2, midDist)) * 0.72;
+        const undulation = Math.sin(x * 0.42) * Math.cos(z * 0.38) * 0.14;
+
+        // Carve winding riverbed & lower retention pond
+        const sx = streamCenterX(z);
+        const streamDist = Math.abs(x - sx);
+        const streamMask = z > -5.5 && z < 7.5 ? (1 - smoothstep(0.45, 1.45, streamDist)) : 0;
+        const pondDist = Math.hypot(x - 2.35, z - 4.4);
+        const pondMask = 1 - smoothstep(1.3, 2.75, pondDist);
+
+        let h = upperTerrace + midTerrace + undulation;
+        h -= streamMask * 0.52;
+        h -= pondMask * 0.58;
+
+        // Taper island rim gracefully
+        const r = Math.hypot(x, z);
+        const edge = smoothstep(ISLAND_R - 1.5, ISLAND_R, r);
+        h -= edge * 0.65;
+        return h;
+      };
+
+      // High-res sculpted radial valley top
+      const radialSegs = 88;
+      const ringSegs = 40;
+      const topPos: number[] = [];
+      const topCol: number[] = [];
+      const topIdx: number[] = [];
+
+      const cMeadow = new THREE.Color(0x558c5e);
+      const cSunClover = new THREE.Color(0x74a668);
+      const cMoss = new THREE.Color(0x3a6f56);
+      const cLimestone = new THREE.Color(0xcabca5);
+      const cSand = new THREE.Color(0xb8a384);
+      const tmpC = new THREE.Color();
+
+      for (let ri = 0; ri <= ringSegs; ri++) {
+        const r = (ri / ringSegs) * ISLAND_R;
+        for (let ai = 0; ai <= radialSegs; ai++) {
+          const ang = (ai / radialSegs) * Math.PI * 2;
+          // Organic coastline wobble
+          const wobble = 1 + 0.055 * Math.sin(ang * 3 + 0.7) + 0.032 * Math.cos(ang * 5 - 0.4);
+          const rr = r * wobble;
+          const x = Math.cos(ang) * rr;
+          const z = Math.sin(ang) * rr;
+          const y = terrainHeight(x, z);
+          topPos.push(x, y, z);
+
+          // Organic vertex color by height, slope & stream proximity
+          const hx = terrainHeight(x + 0.2, z) - y;
+          const hz = terrainHeight(x, z + 0.2) - y;
+          const slope = Math.hypot(hx, hz) / 0.2;
+          const sx = streamCenterX(z);
+          const nearWater = Math.min(Math.abs(x - sx), Math.hypot(x - 2.35, z - 4.4) - 1.2);
+
+          tmpC.copy(cMeadow).lerp(cSunClover, smoothstep(0.4, 1.9, y));
+          if (nearWater < 0.75) tmpC.lerp(cSand, 1 - smoothstep(0.1, 0.75, nearWater));
+          else if (nearWater < 1.8) tmpC.lerp(cMoss, (1 - smoothstep(0.75, 1.8, nearWater)) * 0.55);
+          if (slope > 0.34) tmpC.lerp(cLimestone, Math.min(1, (slope - 0.34) * 2.2));
+          if (ri >= ringSegs - 2) tmpC.lerp(cLimestone, 0.75);
+          topCol.push(tmpC.r, tmpC.g, tmpC.b);
+        }
+      }
+
+      const stride = radialSegs + 1;
+      for (let ri = 0; ri < ringSegs; ri++) {
+        for (let ai = 0; ai < radialSegs; ai++) {
+          const a = ri * stride + ai;
+          const b = a + stride;
+          const c = b + 1;
+          const d = a + 1;
+          topIdx.push(a, d, b, b, d, c);
+        }
+      }
+
+      const terrainGeo = new THREE.BufferGeometry();
+      terrainGeo.setAttribute('position', new THREE.Float32BufferAttribute(topPos, 3));
+      terrainGeo.setAttribute('color', new THREE.Float32BufferAttribute(topCol, 3));
+      terrainGeo.setIndex(topIdx);
+      terrainGeo.computeVertexNormals();
+
+      const terrainMesh = new THREE.Mesh(
+        terrainGeo,
+        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92, metalness: 0.02 })
+      );
+      terrainMesh.receiveShadow = true;
+      terrainMesh.castShadow = true;
+      world.add(terrainMesh);
+
+      // Sculpted Floating Limestone Cliff Underside
+      const cliffRings = 7;
+      const cliffPos: number[] = [];
+      const cliffCol: number[] = [];
+      const cliffIdx: number[] = [];
+      const cCliffTop = new THREE.Color(0xc2b299);
+      const cCliffMid = new THREE.Color(0x9b826b);
+      const cCliffBot = new THREE.Color(0x6e5a4b);
+
+      for (let ri = 0; ri <= cliffRings; ri++) {
+        const f = ri / cliffRings;
+        const rScale = Math.pow(1 - f, 0.65);
+        for (let ai = 0; ai <= radialSegs; ai++) {
+          const ang = (ai / radialSegs) * Math.PI * 2;
+          const wobble = 1 + 0.055 * Math.sin(ang * 3 + 0.7) + 0.032 * Math.cos(ang * 5 - 0.4);
+          const rr = ISLAND_R * wobble * rScale;
+          const x = Math.cos(ang) * rr;
+          const z = Math.sin(ang) * rr;
+          const edgeY = terrainHeight(Math.cos(ang) * ISLAND_R * wobble, Math.sin(ang) * ISLAND_R * wobble);
+          const crag = f > 0 && f < 1 ? Math.sin(ang * 9 + f * 5) * 0.25 * (1 - f) : 0;
+          const y = ri === 0 ? edgeY : edgeY - f * 3.8 + crag;
+          cliffPos.push(x, y, z);
+
+          tmpC.copy(cCliffTop).lerp(cCliffMid, smoothstep(0.05, 0.55, f)).lerp(cCliffBot, smoothstep(0.55, 1.0, f));
+          cliffCol.push(tmpC.r, tmpC.g, tmpC.b);
+        }
+      }
+      for (let ri = 0; ri < cliffRings; ri++) {
+        for (let ai = 0; ai < radialSegs; ai++) {
+          const a = ri * stride + ai;
+          const b = a + stride;
+          const c = b + 1;
+          const d = a + 1;
+          cliffIdx.push(a, b, d, b, c, d);
+        }
+      }
+      const cliffGeo = new THREE.BufferGeometry();
+      cliffGeo.setAttribute('position', new THREE.Float32BufferAttribute(cliffPos, 3));
+      cliffGeo.setAttribute('color', new THREE.Float32BufferAttribute(cliffCol, 3));
+      cliffGeo.setIndex(cliffIdx);
+      cliffGeo.computeVertexNormals();
+      const cliffMesh = new THREE.Mesh(
+        cliffGeo,
+        new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, flatShading: true })
+      );
+      cliffMesh.receiveShadow = true;
+      world.add(cliffMesh);
+
+      // ===== CUSTOM GLSL ANIMATED WATER STREAM & POND =====
+      const waterUniforms = {
+        uTime: { value: 0 },
+        uDeep: { value: new THREE.Color(0x1f6c7a) },
+        uShallow: { value: new THREE.Color(0x5ec0b5) },
+        uFoam: { value: new THREE.Color(0xeefcf8) },
+        uSunDir: { value: skyUniforms.uSunDir.value },
+      };
+
+      const waterShaderMat = new THREE.ShaderMaterial({
+        transparent: true,
+        uniforms: waterUniforms,
+        vertexShader: `
+          varying vec2 vUv;
+          varying vec3 vWorldPos;
+          void main() {
+            vUv = uv;
+            vec4 wp = modelMatrix * vec4(position, 1.0);
+            vWorldPos = wp.xyz;
+            gl_Position = projectionMatrix * viewMatrix * wp;
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform vec3 uDeep;
+          uniform vec3 uShallow;
+          uniform vec3 uFoam;
+          uniform vec3 uSunDir;
+          varying vec2 vUv;
+          varying vec3 vWorldPos;
+
+          float wave(vec2 p) {
+            return sin(p.x * 4.5 + uTime * 2.1) * cos(p.y * 5.2 - uTime * 2.6) * 0.5 + 0.5;
+          }
+
+          void main() {
+            vec2 p = vWorldPos.xz;
+            float w1 = wave(p * 1.15);
+            float w2 = wave(p * 2.3 + vec2(1.4, -uTime * 0.4));
+            float caustic = smoothstep(0.62, 0.95, w1 * 0.55 + w2 * 0.45);
+            float edgeFoam = smoothstep(0.36, 0.5, abs(vUv.x - 0.5));
+            vec3 col = mix(uDeep, uShallow, 0.45 + w1 * 0.35);
+            col = mix(col, uFoam, caustic * 0.36 + edgeFoam * 0.45);
+
+            // Subtle sun glint
+            vec3 viewDir = normalize(cameraPosition - vWorldPos);
+            vec3 halfV = normalize(normalize(uSunDir) + viewDir);
+            float spec = pow(max(dot(vec3(0.0, 1.0, 0.0), halfV), 0.0), 48.0);
+            col += vec3(1.0, 0.95, 0.8) * spec * 0.55;
+            gl_FragColor = vec4(col, 0.84);
+          }
+        `,
+      });
+
+      // Build curved stream ribbon hugging terrain height
+      const streamSegs = 48;
+      const stPos: number[] = [];
+      const stUv: number[] = [];
+      const stIdx: number[] = [];
+      for (let i = 0; i <= streamSegs; i++) {
+        const f = i / streamSegs;
+        const z = -4.6 + f * 11.4;
+        const cx = streamCenterX(z);
+        const halfW = 0.62 + smoothstep(0.55, 0.9, f) * 0.45;
+        const hCenter = terrainHeight(cx, z) + 0.16;
+        stPos.push(cx - halfW, hCenter, z, cx + halfW, hCenter, z);
+        stUv.push(0, f * 6, 1, f * 6);
+        if (i < streamSegs) {
+          const b = i * 2;
+          stIdx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3);
+        }
+      }
+      const streamGeo = new THREE.BufferGeometry();
+      streamGeo.setAttribute('position', new THREE.Float32BufferAttribute(stPos, 3));
+      streamGeo.setAttribute('uv', new THREE.Float32BufferAttribute(stUv, 2));
+      streamGeo.setIndex(stIdx);
+      streamGeo.computeVertexNormals();
+      world.add(new THREE.Mesh(streamGeo, waterShaderMat));
+
+      // Retention Pond surface
+      const pondMesh = new THREE.Mesh(new THREE.CircleGeometry(2.15, 28), waterShaderMat);
+      pondMesh.rotation.x = -Math.PI / 2;
+      pondMesh.position.set(2.35, terrainHeight(2.35, 4.4) + 0.24, 4.4);
+      world.add(pondMesh);
+
+      // ===== MATERIALS =====
+      const stoneMat = new THREE.MeshStandardMaterial({ map: stoneTex, roughness: 0.9 });
+      const timberMat = new THREE.MeshStandardMaterial({ map: timberTex, roughness: 0.78 });
+      const darkTimber = new THREE.MeshStandardMaterial({ color: 0x6b4a33, roughness: 0.84 });
+      const terraMat = new THREE.MeshStandardMaterial({ color: 0xc26143, roughness: 0.72 });
+      const copperMat = new THREE.MeshStandardMaterial({ color: 0x2c7860, roughness: 0.34, metalness: 0.56 });
+      const rawCopperMat = new THREE.MeshStandardMaterial({ color: 0xb86e46, roughness: 0.28, metalness: 0.68 });
+      const brassMat = new THREE.MeshStandardMaterial({ color: 0xd69a2c, roughness: 0.26, metalness: 0.62 });
+      const linenMat = new THREE.MeshStandardMaterial({ color: 0xf4ecdc, roughness: 0.82, side: THREE.DoubleSide });
+      const solarMat = new THREE.MeshStandardMaterial({ map: solarTex, roughness: 0.16, metalness: 0.76 });
+      const glassMat = new THREE.MeshStandardMaterial({
+        map: glassGridTex,
+        color: 0xe2faf2,
+        emissive: 0xffb84d,
+        emissiveIntensity: 0.06,
+        roughness: 0.12,
+        metalness: 0.22,
+        transparent: true,
+        opacity: 0.58,
+      });
+      const warmWindowMat = new THREE.MeshStandardMaterial({
+        color: 0xfff0cc,
+        emissive: 0xffb347,
+        emissiveIntensity: 0.28,
+        roughness: 0.2,
+      });
+      const foliageA = new THREE.MeshStandardMaterial({ color: 0x3b7d54, roughness: 0.88 });
+      const foliageB = new THREE.MeshStandardMaterial({ color: 0x58965d, roughness: 0.86 });
+      const foliageGold = new THREE.MeshStandardMaterial({ color: 0x7cb05e, roughness: 0.86 });
+
+      // ===== ARCHED CEDAR FOOTBRIDGE & STEPPING STONES =====
+      const bridgeZ = 0.85;
+      const bridgeX = streamCenterX(bridgeZ);
+      const bridgeY = terrainHeight(bridgeX, bridgeZ) + 0.28;
+      const bridgeGroup = new THREE.Group();
+      bridgeGroup.position.set(bridgeX, bridgeY, bridgeZ);
+      bridgeGroup.rotation.y = -0.18;
+      const plankCount = 11;
+      for (let p = 0; p < plankCount; p++) {
+        const f = p / (plankCount - 1) - 0.5;
+        const px = f * 2.55;
+        const py = Math.cos(f * Math.PI) * 0.34;
+        const plank = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.07, 1.05), timberMat);
+        plank.position.set(px, py, 0);
+        plank.rotation.z = -Math.sin(f * Math.PI) * 0.28;
+        plank.castShadow = true;
+        plank.receiveShadow = true;
+        bridgeGroup.add(plank);
+      }
+      // Arched bridge rails
+      for (const rz of [-0.48, 0.48]) {
+        const archPts = [];
+        for (let i = 0; i <= 12; i++) {
+          const f = i / 12 - 0.5;
+          archPts.push(new THREE.Vector3(f * 2.6, Math.cos(f * Math.PI) * 0.36 + 0.38, rz));
+        }
+        const railGeo = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(archPts), 18, 0.032, 6, false);
+        const rail = new THREE.Mesh(railGeo, darkTimber);
+        rail.castShadow = true;
+        bridgeGroup.add(rail);
+        for (const px of [-1.1, 0, 1.1]) {
+          const post = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.035, 0.44, 6), darkTimber);
+          post.position.set(px, Math.cos((px / 2.6) * Math.PI) * 0.35 + 0.18, rz);
+          bridgeGroup.add(post);
+        }
+      }
+      world.add(bridgeGroup);
+
+      // Stepping stones linking Conservatory → Bridge → Barn & Orchard
+      const steppingStones: [number, number][] = [
+        [-2.2, 1.5], [-1.3, 1.6], [-0.4, 1.4], [0.4, 1.1],
+        [3.2, 0.6], [3.7, -0.1], [3.6, 1.4], [3.9, 2.0],
+        [-2.7, 0.4], [-3.4, -0.1],
+      ];
+      steppingStones.forEach(([sx, sz]) => {
+        const st = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.33, 0.09, 9), stoneMat);
+        st.position.set(sx, terrainHeight(sx, sz) + 0.02, sz);
+        st.receiveShadow = true;
+        world.add(st);
+      });
+
+      // ===== HELPER FOR PAINTERLY MULTI-CLUSTERED TREES =====
+      const swayObjects: Array<{ mesh: import('three').Object3D; phase: number; amp: number }> = [];
+      const buildTree = (scale: number, hasFruit = false) => {
+        const g = new THREE.Group();
+        const trunkCurve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(0, 0, 0),
+          new THREE.Vector3(0.08 * scale, 0.55 * scale, 0.04 * scale),
+          new THREE.Vector3(-0.04 * scale, 1.15 * scale, -0.02 * scale),
+        ]);
+        const trunk = new THREE.Mesh(new THREE.TubeGeometry(trunkCurve, 8, 0.11 * scale, 7, false), darkTimber);
+        trunk.castShadow = true;
+        g.add(trunk);
+
+        const clusters = [
+          { p: [0, 1.48, 0], r: 0.64, mat: foliageA },
+          { p: [0.42, 1.32, 0.2], r: 0.48, mat: foliageB },
+          { p: [-0.4, 1.36, -0.18], r: 0.5, mat: foliageA },
+          { p: [0.12, 1.78, -0.1], r: 0.44, mat: foliageGold },
+          { p: [-0.15, 1.24, 0.36], r: 0.42, mat: foliageB },
+        ];
+        clusters.forEach((cl) => {
+          const m = new THREE.Mesh(new THREE.IcosahedronGeometry(cl.r * scale, 2), cl.mat);
+          m.position.set(cl.p[0] * scale, cl.p[1] * scale, cl.p[2] * scale);
+          m.castShadow = true;
+          m.receiveShadow = true;
+          g.add(m);
+        });
+
+        if (hasFruit) {
+          for (let f = 0; f < 6; f++) {
+            const a = (f / 6) * Math.PI * 2;
+            const fr = new THREE.Mesh(new THREE.SphereGeometry(0.085 * scale, 8, 8), f % 2 ? brassMat : terraMat);
+            fr.position.set(Math.cos(a) * 0.56 * scale, (1.28 + (f % 3) * 0.15) * scale, Math.sin(a) * 0.56 * scale);
+            g.add(fr);
+          }
+        }
+        return g;
+      };
+
+      // Perimeter framing trees on the ridge & meadow
+      const perimeterTrees: [number, number, number][] = [
+        [-5.6, -3.5, 1.1], [-4.8, -5.2, 0.95], [0.4, -5.6, 1.15],
+        [5.8, -4.1, 1.0], [6.4, 0.8, 0.92], [-5.8, 3.4, 1.05],
+      ];
+      perimeterTrees.forEach(([tx, tz, sc], idx) => {
+        const t = buildTree(sc, idx % 2 === 0);
+        t.position.set(tx, terrainHeight(tx, tz) - 0.05, tz);
+        world.add(t);
+        swayObjects.push({ mesh: t, phase: idx * 1.3, amp: 0.028 });
+      });
+
+      // ===== TRACK CLICKABLE LANDMARKS =====
+      interface FarmBuilding {
+        id: string;
+        group: import('three').Group;
+        baseY: number;
+        x: number;
+        z: number;
+        radius: number;
+      }
+      const buildings: FarmBuilding[] = [];
+      const hitMeshes: import('three').Mesh[] = [];
+
+      const registerBuilding = (id: string, group: import('three').Group, x: number, z: number, radius: number, yOffset = 0) => {
+        const baseY = terrainHeight(x, z) + yOffset;
+        group.position.set(x, baseY, z);
+        world.add(group);
+        group.traverse((obj) => {
+          if ((obj as import('three').Mesh).isMesh) {
+            const m = obj as import('three').Mesh;
+            m.castShadow = true;
+            m.receiveShadow = true;
+            m.userData = { plotId: id };
+            hitMeshes.push(m);
+          }
+        });
+        buildings.push({ id, group, baseY, x, z, radius });
+      };
+
+      // ===== 01 · BOTANICAL CONSERVATORY (Blog & Scrollytelling) =====
+      const conservatory = new THREE.Group();
+      const consPlinth = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.58, 2.3), stoneMat);
+      consPlinth.position.y = 0.24;
+      const consVault = new THREE.Mesh(new THREE.CylinderGeometry(1.12, 1.12, 3.35, 24, 1, false, 0, Math.PI), glassMat);
+      consVault.rotation.z = Math.PI / 2;
+      consVault.position.y = 0.52;
+      // Verdigris iron ribs
+      for (let rx = -1.62; rx <= 1.63; rx += 0.65) {
+        const rib = new THREE.Mesh(new THREE.TorusGeometry(1.14, 0.036, 8, 24, Math.PI), copperMat);
+        rib.rotation.y = Math.PI / 2;
+        rib.position.set(rx, 0.52, 0);
+        conservatory.add(rib);
+      }
+      // Raised central lantern cupola dome + brass finial
+      const cupolaBase = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.68, 0.42, 8), copperMat);
+      cupolaBase.position.y = 1.62;
+      const cupolaGlass = new THREE.Mesh(new THREE.SphereGeometry(0.6, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55), glassMat);
+      cupolaGlass.position.y = 1.78;
+      const finial = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.34, 8), brassMat);
+      finial.position.y = 2.48;
+      // Arched timber entryway
+      const entryArch = new THREE.Mesh(new THREE.BoxGeometry(0.75, 1.05, 0.35), darkTimber);
+      entryArch.position.set(0, 0.58, 1.18);
+      const entryDoor = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.88, 0.38), warmWindowMat);
+      entryDoor.position.set(0, 0.52, 1.2);
+      // Lush interior greenhouse palms & warm pendant lamp
+      const innerBench = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.16, 0.9), darkTimber);
+      innerBench.position.set(0, 0.58, 0);
+      const inTree1 = new THREE.Mesh(new THREE.IcosahedronGeometry(0.46, 1), foliageA);
+      inTree1.position.set(-0.75, 0.98, 0.05);
+      const inTree2 = new THREE.Mesh(new THREE.IcosahedronGeometry(0.55, 1), foliageB);
+      inTree2.position.set(0.15, 1.08, -0.1);
+      const inTree3 = new THREE.Mesh(new THREE.IcosahedronGeometry(0.38, 1), foliageGold);
+      inTree3.position.set(0.92, 0.92, 0.15);
+      const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 10), warmWindowMat);
+      lamp.position.set(0, 1.48, 0);
+      conservatory.add(consPlinth, consVault, cupolaBase, cupolaGlass, finial, entryArch, entryDoor, innerBench, inTree1, inTree2, inTree3, lamp);
+      registerBuilding('conservatory', conservatory, -0.9, -0.35, 2.35, -0.12);
+
+      // ===== 02 · AGRIVOLTAIC TIMBER BARN (Slide Decks) =====
+      const barn = new THREE.Group();
+      const barnFoundation = new THREE.Mesh(new THREE.BoxGeometry(3.45, 0.38, 2.55), stoneMat);
+      barnFoundation.position.y = 0.14;
+      const barnBody = new THREE.Mesh(new THREE.BoxGeometry(3.15, 1.65, 2.2), timberMat);
+      barnBody.position.y = 1.08;
+      // Timber posts & cantilevered porch deck
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(3.55, 0.12, 0.95), darkTimber);
+      deck.position.set(0, 0.34, 1.45);
+      for (const px of [-1.52, -0.5, 0.5, 1.52]) {
+        const post = new THREE.Mesh(new THREE.BoxGeometry(0.11, 1.85, 0.11), darkTimber);
+        post.position.set(px, 1.18, 1.12);
+        barn.add(post);
+      }
+      // Sweeping curved cantilevered glulam solar roof (ExtrudeGeometry)
+      const roofShape = new THREE.Shape();
+      roofShape.moveTo(-1.65, 0);
+      roofShape.quadraticCurveTo(0, 0.58, 1.85, 0.25);
+      roofShape.lineTo(1.85, 0.42);
+      roofShape.quadraticCurveTo(0, 0.78, -1.65, 0.18);
+      roofShape.closePath();
+      const roofGeo = new THREE.ExtrudeGeometry(roofShape, { depth: 3.7, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.04, bevelSegments: 2 });
+      roofGeo.center();
+      const curvedRoof = new THREE.Mesh(roofGeo, darkTimber);
+      curvedRoof.rotation.y = Math.PI / 2;
+      curvedRoof.position.set(0, 2.08, 0.18);
+      // Angled Photovoltaic Solar Array panels resting on the curved roof
+      const solarArray = new THREE.Mesh(new THREE.BoxGeometry(3.45, 0.07, 2.65), solarMat);
+      solarArray.position.set(0, 2.34, 0.12);
+      solarArray.rotation.x = 0.16;
+      // Copper trim bar
+      const solarFrame = new THREE.Mesh(new THREE.BoxGeometry(3.52, 0.09, 0.08), brassMat);
+      solarFrame.position.set(0, 2.13, 1.44);
+      // Warm clerestory windows + terracotta studio door
+      const barnWin = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.76, 0.08), warmWindowMat);
+      barnWin.position.set(0.35, 1.18, 1.11);
+      const barnDoor = new THREE.Mesh(new THREE.BoxGeometry(0.76, 1.12, 0.1), terraMat);
+      barnDoor.position.set(-0.95, 0.88, 1.11);
+      barn.add(barnFoundation, barnBody, deck, curvedRoof, solarArray, solarFrame, barnWin, barnDoor);
+      registerBuilding('barn', barn, 3.65, -1.65, 2.3, -0.15);
+
+      // ===== 03 · HELICAL WIND SPIRE & MAKER'S STUDIO (Mini-Games) =====
+      const windmill = new THREE.Group();
+      const spirePlinth = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.94, 0.9, 12), stoneMat);
+      spirePlinth.position.y = 0.42;
+      const spireBody = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.66, 2.65, 12), timberMat);
+      spireBody.position.y = 2.05;
+      const spireCollar = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.06, 8, 16), copperMat);
+      spireCollar.rotation.x = Math.PI / 2;
+      spireCollar.position.y = 3.32;
+
+      // Sculptural Vertical-Axis Helical Wind Turbine (3 twisting ribbons!)
+      const helicalRotor = new THREE.Group();
+      helicalRotor.position.y = 3.4;
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 2.35, 10), brassMat);
+      mast.position.y = 1.15;
+      helicalRotor.add(mast);
+      for (let b = 0; b < 3; b++) {
+        const baseA = (b * Math.PI * 2) / 3;
+        const pts: import('three').Vector3[] = [];
+        for (let s = 0; s <= 18; s++) {
+          const f = s / 18;
+          const y = 0.1 + f * 2.05;
+          const rad = Math.sin(f * Math.PI) * 0.66 + 0.12;
+          const a = baseA + f * Math.PI * 1.15;
+          pts.push(new THREE.Vector3(Math.cos(a) * rad, y, Math.sin(a) * rad));
+        }
+        const curve = new THREE.CatmullRomCurve3(pts);
+        const blade = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.052, 7, false), b === 0 ? brassMat : linenMat);
+        helicalRotor.add(blade);
+      }
+      const cap = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 10), copperMat);
+      cap.position.y = 2.32;
+      helicalRotor.add(cap);
+
+      // Maker's cottage at the base of the spire
+      const studio = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.08, 1.45), terraMat);
+      studio.position.set(0.68, 0.56, 0.55);
+      const studioRoof = new THREE.Mesh(new THREE.BoxGeometry(1.98, 0.14, 1.72), copperMat);
+      studioRoof.position.set(0.68, 1.18, 0.55);
+      studioRoof.rotation.z = -0.14;
+      const studioWin = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.52, 0.08), warmWindowMat);
+      studioWin.position.set(0.68, 0.64, 1.28);
+
+      windmill.add(spirePlinth, spireBody, spireCollar, helicalRotor, studio, studioRoof, studioWin);
+      registerBuilding('windmill', windmill, -2.55, -2.6, 2.0, -0.12);
+
+      // Overshot Turning Wooden Waterwheel nestled beside the upper stream
+      const wwZ = -1.65;
+      const wwX = streamCenterX(wwZ) - 0.68;
+      const waterWheel = new THREE.Group();
+      waterWheel.position.set(wwX, terrainHeight(wwX, wwZ) + 0.55, wwZ);
+      waterWheel.rotation.y = 0.25;
+      const wwRim1 = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.055, 8, 20), darkTimber);
+      wwRim1.position.z = 0.14;
+      const wwRim2 = wwRim1.clone();
+      wwRim2.position.z = -0.14;
+      waterWheel.add(wwRim1, wwRim2);
+      for (let p = 0; p < 10; p++) {
+        const paddle = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.32, 0.34), brassMat);
+        paddle.rotation.z = (p * Math.PI) / 5;
+        paddle.castShadow = true;
+        waterWheel.add(paddle);
+      }
+      world.add(waterWheel);
+
+      // ===== 04 · SEED LIBRARY PAVILION & ORCHARD (Reading List) =====
+      const orchard = new THREE.Group();
+      // Hexagonal Cedar Reading Pavilion
+      const pavBase = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.25, 0.28, 6), stoneMat);
+      pavBase.position.y = 0.14;
+      orchard.add(pavBase);
+      for (let c = 0; c < 6; c++) {
+        const a = (c / 6) * Math.PI * 2;
+        const col = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 1.25, 8), darkTimber);
+        col.position.set(Math.cos(a) * 0.92, 0.85, Math.sin(a) * 0.92);
+        orchard.add(col);
+      }
+      const pavRoof = new THREE.Mesh(new THREE.ConeGeometry(1.42, 0.64, 6), copperMat);
+      pavRoof.position.y = 1.72;
+      const pavCrown = new THREE.Mesh(new THREE.ConeGeometry(0.55, 0.25, 6), foliageGold);
+      pavCrown.position.y = 2.08;
+      const pavShelf = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.72, 0.24), timberMat);
+      pavShelf.position.set(0, 0.62, -0.32);
+      const pavLantern = new THREE.Mesh(new THREE.SphereGeometry(0.13, 10, 10), warmWindowMat);
+      pavLantern.position.set(0, 1.28, 0.08);
+      orchard.add(pavRoof, pavCrown, pavShelf, pavLantern);
+
+      // Blossoming fruit trees & cedar beehives
+      const ot1 = buildTree(0.95, true);
+      ot1.position.set(-1.35, 0, -0.45);
+      const ot2 = buildTree(0.82, true);
+      ot2.position.set(1.25, 0, 0.55);
+      const hive1 = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.48, 0.42), brassMat);
+      hive1.position.set(-1.15, 0.24, 0.78);
+      const hiveCap = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.07, 0.48), copperMat);
+      hiveCap.position.set(-1.15, 0.5, 0.78);
+      orchard.add(ot1, ot2, hive1, hiveCap);
+      swayObjects.push({ mesh: ot1, phase: 2.1, amp: 0.03 }, { mesh: ot2, phase: 3.4, amp: 0.03 });
+      registerBuilding('orchard', orchard, 4.55, 2.25, 2.15, -0.1);
+
+      // ===== 05 · RAINWATER CISTERN & LIVING PERGOLA SHED (Resources) =====
+      const shed = new THREE.Group();
+      const shedBase = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.24, 1.65), stoneMat);
+      shedBase.position.y = 0.1;
+      const shedBody = new THREE.Mesh(new THREE.BoxGeometry(1.85, 1.22, 1.4), timberMat);
+      shedBody.position.y = 0.78;
+      const shedRoof = new THREE.Mesh(new THREE.BoxGeometry(2.25, 0.15, 1.72), copperMat);
+      shedRoof.position.y = 1.48;
+      shedRoof.rotation.z = -0.14;
+      // Living green roof strip & hanging vines
+      const greenRoof = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.14, 1.38), foliageB);
+      greenRoof.position.set(-0.04, 1.6, 0);
+      greenRoof.rotation.z = -0.14;
+      // Ribbed Copper Rainwater Cistern
+      const cistern = new THREE.Mesh(new THREE.CylinderGeometry(0.52, 0.54, 1.18, 18), rawCopperMat);
+      cistern.position.set(1.42, 0.62, 0);
+      const cisternDome = new THREE.Mesh(new THREE.SphereGeometry(0.52, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), copperMat);
+      cisternDome.position.set(1.42, 1.2, 0);
+      for (const ry of [0.35, 0.72, 1.05]) {
+        const band = new THREE.Mesh(new THREE.TorusGeometry(0.535, 0.025, 6, 20), brassMat);
+        band.rotation.x = Math.PI / 2;
+        band.position.set(1.42, ry, 0);
+        shed.add(band);
+      }
+      const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.68, 8), copperMat);
+      pipe.rotation.z = Math.PI / 2;
+      pipe.position.set(0.98, 1.18, 0);
+      const shedWin = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.44, 0.08), warmWindowMat);
+      shedWin.position.set(-0.2, 0.85, 0.71);
+      shed.add(shedBase, shedBody, shedRoof, greenRoof, cistern, cisternDome, pipe, shedWin);
+      registerBuilding('shed', shed, -4.6, -0.35, 2.0, -0.1);
+
+      // Raised Heirloom Crop Beds on the SW Sunlit Slope
+      for (let i = 0; i < 4; i++) {
+        const bx = -3.15;
+        const bz = 2.45 + i * 0.92;
+        const by = terrainHeight(bx, bz);
+        const bed = new THREE.Mesh(new THREE.BoxGeometry(2.55, 0.28, 0.6), darkTimber);
+        bed.position.set(bx, by + 0.1, bz);
+        bed.castShadow = true;
+        bed.receiveShadow = true;
+        world.add(bed);
+        for (let j = 0; j < 5; j++) {
+          const crop = new THREE.Mesh(
+            new THREE.IcosahedronGeometry(0.16, 1),
+            (i + j) % 3 === 0 ? brassMat : foliageA
+          );
+          crop.position.set(bx - 0.95 + j * 0.47, by + 0.34, bz);
+          crop.castShadow = true;
+          world.add(crop);
+          swayObjects.push({ mesh: crop, phase: i * 1.1 + j * 0.7, amp: 0.05 });
+        }
+      }
+
+      // ===== INSTANCED WIND-ANIMATED MEADOW GRASS & WILDFLOWERS =====
+      const grassUniforms = {
+        uTime: { value: 0 },
+        uBaseColor: { value: new THREE.Color(0x3a6f4c) },
+        uTipColor: { value: new THREE.Color(0x95be66) },
+      };
+
+      const bladeGeo = new THREE.PlaneGeometry(0.085, 0.42, 1, 3);
+      bladeGeo.translate(0, 0.21, 0);
+      // Taper tip of grass blade
+      const bPos = bladeGeo.attributes.position;
+      for (let i = 0; i < bPos.count; i++) {
+        const y = bPos.getY(i);
+        const t = y / 0.42;
+        bPos.setX(i, bPos.getX(i) * (1 - t * 0.85));
+        bPos.setZ(i, t * t * 0.08);
+      }
+      bladeGeo.computeVertexNormals();
+
+      const grassMat = new THREE.ShaderMaterial({
+        side: THREE.DoubleSide,
+        uniforms: grassUniforms,
+        vertexShader: `
+          uniform float uTime;
+          varying float vH;
+          void main() {
+            vH = position.y / 0.42;
+            vec3 pos = position;
+            vec4 worldCenter = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+            float wave = sin(uTime * 1.85 + worldCenter.x * 0.55 + worldCenter.z * 0.45) * 0.14;
+            float gust = cos(uTime * 0.9 - worldCenter.x * 0.25) * 0.07;
+            pos.x += (wave + gust) * vH * vH;
+            pos.z += wave * 0.5 * vH * vH;
+            gl_Position = projectionMatrix * viewMatrix * instanceMatrix * vec4(pos, 1.0);
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uBaseColor;
+          uniform vec3 uTipColor;
+          varying float vH;
+          void main() {
+            vec3 col = mix(uBaseColor, uTipColor, smoothstep(0.0, 1.0, vH));
+            gl_FragColor = vec4(col, 1.0);
+          }
+        `,
+      });
+
+      const isClearMeadow = (x: number, z: number) => {
+        const r = Math.hypot(x, z);
+        if (r > ISLAND_R - 1.2) return false;
+        if (Math.abs(x - streamCenterX(z)) < 1.25 && z > -5.2 && z < 7.2) return false;
+        if (Math.hypot(x - 2.35, z - 4.4) < 2.55) return false;
+        if (x > -4.6 && x < -1.7 && z > 1.9 && z < 5.7) return false; // crop beds
+        for (const b of buildings) {
+          if (Math.hypot(x - b.x, z - b.z) < b.radius) return false;
+        }
+        return true;
+      };
+
+      const GRASS_COUNT = 1500;
+      const grassInst = new THREE.InstancedMesh(bladeGeo, grassMat, GRASS_COUNT);
+      const dummy = new THREE.Object3D();
+      let seed = 4219;
+      const rand = () => {
+        seed = (seed * 16807) % 2147483647;
+        return (seed - 1) / 2147483646;
+      };
+
+      let placed = 0;
+      let tries = 0;
+      while (placed < GRASS_COUNT && tries < 8000) {
+        tries++;
+        const ang = rand() * Math.PI * 2;
+        const rad = Math.sqrt(rand()) * (ISLAND_R - 1.3);
+        const gx = Math.cos(ang) * rad;
+        const gz = Math.sin(ang) * rad;
+        if (!isClearMeadow(gx, gz)) continue;
+        dummy.position.set(gx, terrainHeight(gx, gz) - 0.03, gz);
+        dummy.rotation.set(0, rand() * Math.PI * 2, (rand() - 0.5) * 0.18);
+        const sc = 0.65 + rand() * 0.85;
+        dummy.scale.set(sc, sc, sc);
+        dummy.updateMatrix();
+        grassInst.setMatrixAt(placed, dummy.matrix);
+        placed++;
+      }
+      grassInst.count = placed;
+      grassInst.instanceMatrix.needsUpdate = true;
+      world.add(grassInst);
+
+      // Scattered Wildflowers (golden, poppy, lavender, chamomile)
+      const flowerGeo = new THREE.SphereGeometry(0.065, 6, 6);
+      const flowerMat = new THREE.MeshStandardMaterial({ roughness: 0.7 });
+      const FLOWER_COUNT = 150;
+      const flowerInst = new THREE.InstancedMesh(flowerGeo, flowerMat, FLOWER_COUNT);
+      const flowerPalette = [
+        new THREE.Color(0xf4c44e),
+        new THREE.Color(0xd96846),
+        new THREE.Color(0xf7f1e1),
+        new THREE.Color(0x9b8ec4),
+      ];
+      let fPlaced = 0;
+      tries = 0;
+      while (fPlaced < FLOWER_COUNT && tries < 2000) {
+        tries++;
+        const ang = rand() * Math.PI * 2;
+        const rad = Math.sqrt(rand()) * (ISLAND_R - 1.5);
+        const fx = Math.cos(ang) * rad;
+        const fz = Math.sin(ang) * rad;
+        if (!isClearMeadow(fx, fz)) continue;
+        dummy.position.set(fx, terrainHeight(fx, fz) + 0.24 + rand() * 0.12, fz);
+        dummy.rotation.set(0, 0, 0);
+        const sc = 0.7 + rand() * 0.7;
+        dummy.scale.set(sc, sc, sc);
+        dummy.updateMatrix();
+        flowerInst.setMatrixAt(fPlaced, dummy.matrix);
+        flowerInst.setColorAt(fPlaced, flowerPalette[fPlaced % flowerPalette.length]);
+        fPlaced++;
+      }
+      flowerInst.count = fPlaced;
+      flowerInst.instanceMatrix.needsUpdate = true;
+      if (flowerInst.instanceColor) flowerInst.instanceColor.needsUpdate = true;
+      world.add(flowerInst);
+
+      // ===== SOARING BIRDS (DAY) + GLOWING POLLEN / FIREFLIES (NIGHT) =====
+      const birds: Array<{ group: import('three').Group; leftW: import('three').Mesh; rightW: import('three').Mesh; radius: number; height: number; speed: number; offset: number }> = [];
+      const birdMat = new THREE.MeshBasicMaterial({ color: 0x263832, side: THREE.DoubleSide });
+      const wingGeo = new THREE.PlaneGeometry(0.32, 0.11);
+      wingGeo.translate(0.16, 0, 0);
+      for (let b = 0; b < 5; b++) {
+        const bg = new THREE.Group();
+        const lw = new THREE.Mesh(wingGeo, birdMat);
+        const rw = new THREE.Mesh(wingGeo, birdMat);
+        rw.scale.x = -1;
+        bg.add(lw, rw);
+        scene.add(bg);
+        birds.push({ group: bg, leftW: lw, rightW: rw, radius: 7.5 + b * 1.4, height: 7.2 + (b % 3) * 1.2, speed: 0.26 + b * 0.04, offset: b * 1.35 });
+      }
+
+      // Luminous Particles (Golden Pollen by day → Pulsing Fireflies at night)
+      const motes: Array<{ sprite: import('three').Sprite; base: import('three').Vector3; phase: number }> = [];
+      const moteMat = new THREE.SpriteMaterial({ map: glowSpriteTex, color: 0xffe28a, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false });
+      for (let i = 0; i < 34; i++) {
+        const sp = new THREE.Sprite(moteMat);
+        const a = (i / 34) * Math.PI * 2;
+        const r = 1.6 + (i % 6) * 1.35;
+        const x = Math.cos(a) * r;
+        const z = Math.sin(a) * r;
+        const base = new THREE.Vector3(x, terrainHeight(x, z) + 0.75 + (i % 4) * 0.55, z);
+        sp.position.copy(base);
+        sp.scale.setScalar(0.32);
+        world.add(sp);
+        motes.push({ sprite: sp, base, phase: i * 0.7 });
+      }
+
+      // ===== LIVE LOCAL-TIME SUN ENGINE =====
+      const getLocalHour = () => {
+        const now = new Date();
+        return now.getHours() + now.getMinutes() / 60;
+      };
+
+      const SKY_HOURS: Record<string, number> = { dawn: 7.25, noon: 12.5, golden: 18.0, night: 21.5 };
+      let liveMode = true;
+      let sunHour = getLocalHour();
+
+      const applySunHour = (hour: number, emitGlobal = false) => {
+        sunHour = hour;
+        if (sunRange) sunRange.value = String(Math.round(hour * 4) / 4);
+
+        let sky: 'dawn' | 'noon' | 'golden' | 'night' = 'noon';
+        let kw = 4.6;
+        let phaseLabel = 'HIGH NOON';
+        if (hour < 6 || hour >= 19.5) { sky = 'night'; kw = 0.0; phaseLabel = 'FIREFLY NIGHT'; }
+        else if (hour < 9.5) { sky = 'dawn'; kw = 2.1; phaseLabel = 'MORNING DEW'; }
+        else if (hour >= 16.5) { sky = 'golden'; kw = 2.9; phaseLabel = 'GOLDEN HOUR'; }
+
+        const dayProgress = Math.max(0, Math.min(1, (hour - 6) / 13));
+        const elevRad = sky === 'night' ? 0.14 : Math.max(0.16, Math.sin(dayProgress * Math.PI) * 1.22);
+        const elevDeg = sky === 'night' ? 0 : Math.round((elevRad * 180) / Math.PI);
+        const azimuth = (dayProgress - 0.5) * Math.PI * 1.15;
+
+        const sx = Math.sin(azimuth) * Math.cos(elevRad);
+        const sy = Math.sin(elevRad);
+        const sz = -Math.cos(azimuth) * Math.cos(elevRad);
+
+        skyUniforms.uSunDir.value.set(sx, sy, sz).normalize();
+        sunLight.position.set(sx * 24, Math.max(5, sy * 28), -sz * 18 + 6);
+        moonOrb.position.set(-18, 22, -42);
+        moonOrb.visible = sky === 'night';
+
+        const hh = String(Math.floor(hour)).padStart(2, '0');
+        const mm = String(Math.round((hour % 1) * 60) % 60).padStart(2, '0');
+        const prefix = liveMode ? 'LOCAL SUN' : 'SOLAR ARC';
+        if (skyLabel) {
+          skyLabel.textContent =
+            sky === 'night'
+              ? `${prefix} // ${hh}:${mm} ${phaseLabel} · BATTERY 96%`
+              : `${prefix} // ${hh}:${mm} ${phaseLabel} · ${elevDeg}° · ${kw.toFixed(1)} kW`;
+        }
+
+        if (emitGlobal) {
+          document.documentElement.dataset.sky = sky;
+          document.documentElement.dataset.theme = sky === 'night' ? 'slate' : 'limestone';
+          try { localStorage.setItem('sunstead-sky', sky); } catch {}
+          window.dispatchEvent(new CustomEvent('sunstead:sky-change', { detail: { sky } }));
+        }
+
+        if (sky === 'dawn') {
+          skyUniforms.uTop.value.setHex(0xc98882);
+          skyUniforms.uHorizon.value.setHex(0xfce0c4);
+          skyUniforms.uBottom.value.setHex(0xdcc7b4);
+          skyUniforms.uSunColor.value.setHex(0xffc794);
+          skyUniforms.uSunStrength.value = 0.95;
+          fog.color.setHex(0xf6dec5);
+          sunLight.color.setHex(0xffcca0);
+          sunLight.intensity = 1.45;
+          hemi.intensity = 0.85;
+          conservatoryGlow.intensity = 0.9;
+          barnGlow.intensity = 0.55;
+          pavilionGlow.intensity = 0.5;
+          glassMat.emissiveIntensity = 0.25;
+          warmWindowMat.emissiveIntensity = 0.55;
+          grassUniforms.uBaseColor.value.setHex(0x3a6b52);
+          grassUniforms.uTipColor.value.setHex(0xb4bd6c);
+          waterUniforms.uDeep.value.setHex(0x286a78);
+          waterUniforms.uShallow.value.setHex(0x76b8b0);
+          cloudMat.color.setHex(0xffe6d1);
+          cloudMat.opacity = 0.78;
+        } else if (sky === 'noon') {
+          skyUniforms.uTop.value.setHex(0x5da4bd);
+          skyUniforms.uHorizon.value.setHex(0xe8f3e4);
+          skyUniforms.uBottom.value.setHex(0xc6dbc9);
+          skyUniforms.uSunColor.value.setHex(0xfff4d4);
+          skyUniforms.uSunStrength.value = 0.75;
+          fog.color.setHex(0xe5f0e2);
+          sunLight.color.setHex(0xfff8e6);
+          sunLight.intensity = 1.78;
+          hemi.intensity = 1.02;
+          conservatoryGlow.intensity = 0.15;
+          barnGlow.intensity = 0.1;
+          pavilionGlow.intensity = 0.1;
+          glassMat.emissiveIntensity = 0.05;
+          warmWindowMat.emissiveIntensity = 0.18;
+          grassUniforms.uBaseColor.value.setHex(0x3a704c);
+          grassUniforms.uTipColor.value.setHex(0x98c265);
+          waterUniforms.uDeep.value.setHex(0x1f6c7a);
+          waterUniforms.uShallow.value.setHex(0x5ec0b5);
+          cloudMat.color.setHex(0xffffff);
+          cloudMat.opacity = 0.84;
+        } else if (sky === 'golden') {
+          skyUniforms.uTop.value.setHex(0x8e5d66);
+          skyUniforms.uHorizon.value.setHex(0xf5bc7a);
+          skyUniforms.uBottom.value.setHex(0xd4a982);
+          skyUniforms.uSunColor.value.setHex(0xff9f45);
+          skyUniforms.uSunStrength.value = 1.15;
+          fog.color.setHex(0xeec28e);
+          sunLight.color.setHex(0xffa450);
+          sunLight.intensity = 1.65;
+          hemi.intensity = 0.74;
+          conservatoryGlow.intensity = 1.65;
+          barnGlow.intensity = 1.1;
+          pavilionGlow.intensity = 0.95;
+          glassMat.emissiveIntensity = 0.45;
+          warmWindowMat.emissiveIntensity = 0.95;
+          grassUniforms.uBaseColor.value.setHex(0x406844);
+          grassUniforms.uTipColor.value.setHex(0xcfb556);
+          waterUniforms.uDeep.value.setHex(0x2d586e);
+          waterUniforms.uShallow.value.setHex(0xc89968);
+          cloudMat.color.setHex(0xffcfa0);
+          cloudMat.opacity = 0.74;
+        } else {
+          skyUniforms.uTop.value.setHex(0x071019);
+          skyUniforms.uHorizon.value.setHex(0x12272a);
+          skyUniforms.uBottom.value.setHex(0x0b1817);
+          skyUniforms.uSunColor.value.setHex(0x6e9bc9);
+          skyUniforms.uSunStrength.value = 0.15;
+          fog.color.setHex(0x112426);
+          sunLight.color.setHex(0x7ca6d6);
+          sunLight.intensity = 0.56;
+          hemi.intensity = 0.36;
+          conservatoryGlow.intensity = 3.6;
+          barnGlow.intensity = 2.4;
+          pavilionGlow.intensity = 2.1;
+          glassMat.emissiveIntensity = 0.92;
+          warmWindowMat.emissiveIntensity = 1.6;
+          grassUniforms.uBaseColor.value.setHex(0x142c24);
+          grassUniforms.uTipColor.value.setHex(0x2a5743);
+          waterUniforms.uDeep.value.setHex(0x0c2430);
+          waterUniforms.uShallow.value.setHex(0x1e4e58);
+          cloudMat.color.setHex(0x263f48);
+          cloudMat.opacity = 0.22;
+        }
+      };
+
+      const savedSky = (() => { try { return localStorage.getItem('sunstead-sky'); } catch { return null; } })();
+      if (savedSky && SKY_HOURS[savedSky] !== undefined) {
+        liveMode = false;
+        liveBtn?.setAttribute('aria-pressed', 'false');
+        applySunHour(SKY_HOURS[savedSky], false);
+      } else {
+        liveMode = true;
+        liveBtn?.setAttribute('aria-pressed', 'true');
+        applySunHour(getLocalHour(), true);
+      }
+
+      liveBtn?.addEventListener('click', () => {
+        liveMode = true;
+        liveBtn.setAttribute('aria-pressed', 'true');
+        try { localStorage.removeItem('sunstead-sky'); } catch {}
+        applySunHour(getLocalHour(), true);
+      }, { signal });
+
+      sunRange?.addEventListener('input', () => {
+        liveMode = false;
+        liveBtn?.setAttribute('aria-pressed', 'false');
+        applySunHour(Number(sunRange.value), true);
+      }, { signal });
+
+      window.addEventListener('sunstead:sky-change', () => {
+        const s = document.documentElement.dataset.sky || 'noon';
+        if (!liveMode && SKY_HOURS[s] !== undefined) {
+          applySunHour(SKY_HOURS[s], false);
+        }
+      }, { signal });
+
+      // ===== CAMERA CHOREOGRAPHY =====
+      let selectedPlot: string | null = null;
+      let hoveredPlot: string | null = null;
+
+      const CAM_VIEWS: Record<string, { th: number; ph: number; r: number; look: [number, number, number] }> = {
+        overview: { th: 0.52, ph: 1.04, r: 18.8, look: [0.1, 1.0, 0.2] },
+        conservatory: { th: 0.28, ph: 1.04, r: 8.6, look: [-0.9, 1.5, -0.35] },
+        barn: { th: 0.72, ph: 1.06, r: 9.2, look: [3.6, 1.25, -1.6] },
+        windmill: { th: -0.36, ph: 0.96, r: 10.6, look: [-2.5, 3.2, -2.5] },
+        orchard: { th: 0.88, ph: 1.08, r: 8.6, look: [4.4, 0.95, 2.2] },
+        shed: { th: -0.78, ph: 1.06, r: 8.6, look: [-4.5, 0.9, -0.35] },
+      };
+
+      let theta = CAM_VIEWS.overview.th;
+      let phi = CAM_VIEWS.overview.ph;
+      let radius = CAM_VIEWS.overview.r;
+      let targetTheta = theta;
+      let targetPhi = phi;
+      let targetRadius = radius;
+      const currentLook = new THREE.Vector3(...CAM_VIEWS.overview.look);
+      const desiredLook = currentLook.clone();
+
+      const updateInspector = () => {
+        const plot = selectedPlot ? plotMap.get(selectedPlot) : hoveredPlot ? plotMap.get(hoveredPlot) : null;
+        if (plot) {
+          if (inspCode) inspCode.textContent = `${plot.code} // ${plot.section.toUpperCase()}`;
+          if (inspTitle) inspTitle.textContent = plot.name;
+          if (inspDesc) inspDesc.textContent = plot.summary;
+          if (inspLink) {
+            inspLink.href = plot.href;
+            inspLink.textContent = plot.cta;
+            inspLink.hidden = false;
+            inspLink.style.background = plot.accent;
+          }
+          if (backBtn) backBtn.hidden = !selectedPlot;
+        } else {
+          if (inspCode) inspCode.textContent = 'VALLEY // ALL LANDMARKS';
+          if (inspTitle) inspTitle.textContent = 'Sunstead Sanctuary';
+          if (inspDesc) {
+            inspDesc.textContent = 'Lit in real time by your local sun. Drag to orbit, scroll to zoom, or click any landmark—or keys 1–5—to glide inside.';
+          }
+          if (inspLink) inspLink.hidden = true;
+          if (backBtn) backBtn.hidden = true;
+        }
+        plotBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.plotSelect === selectedPlot)));
+      };
+
+      const focusPlot = (id: string | null) => {
+        selectedPlot = id;
+        const p = id && CAM_VIEWS[id] ? CAM_VIEWS[id] : CAM_VIEWS.overview;
+        targetTheta = p.th;
+        targetPhi = p.ph;
+        targetRadius = p.r;
+        desiredLook.set(...p.look);
+        updateInspector();
+      };
+
+      plotBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const id = btn.dataset.plotSelect || null;
+          if (id && selectedPlot === id) {
+            const p = plotMap.get(id);
+            if (p) window.location.href = p.href;
+            return;
+          }
+          focusPlot(id);
+        }, { signal });
+      });
+
+      backBtn?.addEventListener('click', () => focusPlot(null), { signal });
+      resetBtn?.addEventListener('click', () => focusPlot(null), { signal });
+
+      const setFullscreen = (active: boolean) => {
+        this.classList.toggle('is-fullscreen', active);
+        expandBtn?.setAttribute('aria-pressed', String(active));
+        if (expandBtn) expandBtn.textContent = active ? 'Exit' : 'Expand';
+        document.body.style.overflow = active ? 'hidden' : '';
+        resize();
+      };
+
+      expandBtn?.addEventListener('click', () => setFullscreen(!this.classList.contains('is-fullscreen')), { signal });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        if (e.target instanceof Element && e.target.closest('input, textarea, select, dialog[open]')) return;
+        if (e.key === 'Escape') {
+          if (this.classList.contains('is-fullscreen')) setFullscreen(false);
+          else if (selectedPlot) focusPlot(null);
+        } else if (e.key === '0') {
+          focusPlot(null);
+        } else if (e.key >= '1' && e.key <= '5') {
+          const p = plots[Number(e.key) - 1];
+          if (p) focusPlot(p.id);
+        }
+      }, { signal });
+
+      const raycaster = new THREE.Raycaster();
+      const pointer = new THREE.Vector2(-9, -9);
+      let dragging = false;
+      let dragDist = 0;
+      let lastX = 0;
+      let lastY = 0;
+
+      canvas.addEventListener('pointerdown', (e) => {
+        dragging = true; dragDist = 0; lastX = e.clientX; lastY = e.clientY;
+      }, { signal });
+      window.addEventListener('pointerup', () => { dragging = false; }, { signal });
+      canvas.addEventListener('pointermove', (e) => {
+        const rect = canvas.getBoundingClientRect();
+        pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+        if (dragging) {
+          const dx = e.clientX - lastX;
+          const dy = e.clientY - lastY;
+          dragDist += Math.hypot(dx, dy);
+          lastX = e.clientX; lastY = e.clientY;
+          targetTheta -= dx * 0.006;
+          targetPhi = Math.max(0.42, Math.min(1.4, targetPhi - dy * 0.0045));
+        }
+      }, { signal });
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        targetRadius = Math.max(7.2, Math.min(26, targetRadius + e.deltaY * 0.012));
+      }, { passive: false, signal });
+      canvas.addEventListener('click', () => {
+        if (dragDist > 6) return;
+        if (!hoveredPlot) { if (selectedPlot) focusPlot(null); return; }
+        if (selectedPlot === hoveredPlot) {
+          const p = plotMap.get(hoveredPlot);
+          if (p) window.location.href = p.href;
+          return;
+        }
+        focusPlot(hoveredPlot);
+      }, { signal });
+
+      const resize = () => {
+        const wrap = canvas.parentElement;
+        if (!wrap) return;
+        const w = wrap.clientWidth || 800;
+        const h = wrap.clientHeight || 560;
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h, false);
+      };
+      window.addEventListener('resize', resize, { signal });
+      resize();
+
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const clock = new THREE.Clock();
+
+      const animateFrame = () => {
+        if (signal.aborted) return;
+        const t = clock.getElapsedTime();
+        const isNight = sunHour < 6 || sunHour >= 19.5;
+
+        if (!reducedMotion) {
+          grassUniforms.uTime.value = t;
+          waterUniforms.uTime.value = t;
+          helicalRotor.rotation.y = t * 1.35;
+          waterWheel.rotation.z = -t * 0.9;
+          if (!selectedPlot && !dragging) targetTheta += 0.00036;
+
+          swayObjects.forEach((sp) => {
+            sp.mesh.rotation.z = Math.sin(t * 1.45 + sp.phase) * sp.amp;
+          });
+
+          clouds.forEach((cl) => {
+            cl.group.position.x += cl.speed * 0.025;
+            if (cl.group.position.x > 42) cl.group.position.x = -42;
+          });
+
+          // Soaring birds by day
+          birds.forEach((b) => {
+            b.group.visible = !isNight;
+            if (!isNight) {
+              const a = t * b.speed + b.offset;
+              b.group.position.set(Math.cos(a) * b.radius, b.height + Math.sin(t * 1.2 + b.offset) * 0.35, Math.sin(a) * b.radius);
+              b.group.rotation.y = -a;
+              const flap = Math.sin(t * 7.5 + b.offset * 3) * 0.45;
+              b.leftW.rotation.z = flap;
+              b.rightW.rotation.z = -flap;
+            }
+          });
+
+          // Starfield & drifting pollen/fireflies
+          starMat.opacity += ((isNight ? 0.9 : 0) - starMat.opacity) * 0.06;
+          moteMat.opacity += ((isNight ? 0.95 : 0.36) - moteMat.opacity) * 0.06;
+          motes.forEach((m) => {
+            m.sprite.position.x = m.base.x + Math.sin(t * 0.75 + m.phase) * 0.55;
+            m.sprite.position.y = m.base.y + Math.cos(t * 1.1 + m.phase) * 0.32;
+            const pulse = isNight ? 0.24 + Math.sin(t * 2.6 + m.phase * 2) * 0.14 : 0.16;
+            m.sprite.scale.setScalar(pulse);
+          });
+        }
+
+        const ease = reducedMotion ? 1 : 0.085;
+        theta += (targetTheta - theta) * ease;
+        phi += (targetPhi - phi) * ease;
+        radius += (targetRadius - radius) * ease;
+        currentLook.lerp(desiredLook, ease);
+
+        camera.position.set(
+          currentLook.x + radius * Math.sin(phi) * Math.sin(theta),
+          currentLook.y + radius * Math.cos(phi),
+          currentLook.z + radius * Math.sin(phi) * Math.cos(theta)
+        );
+        camera.lookAt(currentLook);
+
+        raycaster.setFromCamera(pointer, camera);
+        const hits = raycaster.intersectObjects(hitMeshes);
+        const nextHover = (hits[0]?.object?.userData?.plotId as string | undefined) || null;
+        if (nextHover !== hoveredPlot) {
+          hoveredPlot = nextHover;
+          canvas.style.cursor = hoveredPlot ? 'pointer' : dragging ? 'grabbing' : 'grab';
+          if (!selectedPlot) updateInspector();
+        }
+
+        buildings.forEach((b) => {
+          const lifted = b.id === selectedPlot || (!selectedPlot && b.id === hoveredPlot);
+          const targetY = lifted ? b.baseY + 0.18 : b.baseY;
+          b.group.position.y += (targetY - b.group.position.y) * 0.14;
+        });
+
+        renderer.render(scene, camera);
+        this.rafId = requestAnimationFrame(animateFrame);
+      };
+
+      updateInspector();
+      this.rafId = requestAnimationFrame(animateFrame);
+    }
+  }
+
+  if (!customElements.get('solarpunk-homestead')) {
+    customElements.define('solarpunk-homestead', SolarpunkHomestead);
+  }
+</script>
+
+<style>
+  .sp-stage {
+    display: flex;
+    flex-direction: column;
+    border: 1.5px solid var(--hair-strong);
+    border-radius: 22px;
+    overflow: hidden;
+    background: var(--bg-elev);
+    margin-top: 1.1rem;
+  }
+  .sp-stage.is-fullscreen {
+    position: fixed;
+    inset: 0;
+    z-index: 80;
+    margin-top: 0;
+    border-radius: 0;
+    border: 0;
+  }
+  .sp-topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem 1.25rem;
+    flex-wrap: wrap;
+    padding: 0.65rem 1.1rem;
+    border-bottom: 1px solid var(--hair);
+    background: var(--bg);
+    font-size: 0.7rem;
+    letter-spacing: 0.04em;
+  }
+  .sp-brand {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-weight: 700;
+    color: var(--blue);
+  }
+  .sp-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--ochre);
+    display: inline-block;
+  }
+  .sp-sun-wrap {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+  }
+  .sp-sun-control {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--mute);
+    font-size: 0.66rem;
+  }
+  .sp-sun-control input[type='range'] {
+    width: 7.5rem;
+    accent-color: var(--ochre);
+    cursor: pointer;
+  }
+  .sp-utils {
+    display: flex;
+    gap: 0.35rem;
+  }
+  .sp-topbar button {
+    font-size: 0.68rem;
+    text-transform: uppercase;
+    padding: 0.28rem 0.65rem;
+    border: 1px solid var(--hair);
+    border-radius: 999px;
+    color: var(--ink-soft);
+  }
+  .sp-topbar button[aria-pressed='true'] {
+    background: var(--blue);
+    color: #f6f2e7;
+    border-color: var(--blue);
+  }
+  .sp-viewport {
+    position: relative;
+    height: clamp(460px, 68vh, 690px);
+    min-height: 0;
+    overflow: hidden;
+  }
+  .sp-stage.is-fullscreen .sp-viewport {
+    flex: 1;
+    height: auto;
+  }
+  .sp-canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: grab;
+  }
+  .sp-fallback {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 2rem;
+    color: var(--red);
+  }
+  .sp-inspector {
+    position: absolute;
+    top: 1rem;
+    left: 1rem;
+    max-width: min(21.5rem, calc(100% - 2rem));
+    padding: 1rem 1.15rem;
+    background: color-mix(in srgb, var(--bg) 86%, transparent);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border: 1px solid var(--hair-strong);
+    border-radius: 16px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.08);
+  }
+  .sp-insp-code {
+    font-size: 0.66rem;
+    color: var(--blue);
+    font-weight: 700;
+    letter-spacing: 0.05em;
+  }
+  .sp-insp-title {
+    font-size: 1.45rem;
+    line-height: 1.1;
+    letter-spacing: -0.025em;
+    margin: 0.28rem 0 0.45rem;
+    font-weight: 700;
+  }
+  .sp-insp-desc {
+    font-size: 0.84rem;
+    line-height: 1.48;
+    color: var(--ink-soft);
+    margin: 0;
+  }
+  .sp-insp-actions {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    margin-top: 0.85rem;
+  }
+  .sp-enter {
+    display: inline-block;
+    padding: 0.44rem 0.9rem;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    color: #f6f2e7;
+    text-decoration: none;
+  }
+  .sp-back {
+    padding: 0.44rem 0.8rem;
+    border-radius: 999px;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    border: 1px solid var(--hair-strong);
+    color: var(--ink);
+  }
+  .sp-hint {
+    position: absolute;
+    right: 1rem;
+    bottom: 0.75rem;
+    font-size: 0.64rem;
+    color: var(--ink-soft);
+    background: color-mix(in srgb, var(--bg) 72%, transparent);
+    backdrop-filter: blur(8px);
+    padding: 0.25rem 0.6rem;
+    border-radius: 999px;
+    letter-spacing: 0.04em;
+    pointer-events: none;
+  }
+  .sp-plot-bar {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    border-top: 1px solid var(--hair);
+    background: var(--bg);
+  }
+  .sp-plot-btn {
+    display: flex;
+    align-items: baseline;
+    gap: 0.55rem;
+    text-align: left;
+    padding: 0.85rem 1rem;
+    border-right: 1px solid var(--hair);
+    transition: background-color 0.2s ease;
+  }
+  .sp-plot-btn:last-child { border-right: 0; }
+  .sp-plot-btn:hover,
+  .sp-plot-btn[aria-pressed='true'] { background: var(--bg-elev); }
+  .sp-plot-btn[aria-pressed='true'] { box-shadow: inset 0 3px 0 var(--blue); }
+  .sp-plot-num { font-size: 0.74rem; font-weight: 700; }
+  .sp-plot-meta { display: flex; flex-direction: column; min-width: 0; }
+  .sp-plot-meta strong {
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sp-plot-meta small { font-size: 0.64rem; color: var(--mute); text-transform: uppercase; }
+
+  @media (max-width: 56rem) {
+    .sp-plot-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .sp-plot-btn { border-bottom: 1px solid var(--hair); }
+    .sp-hint { display: none; }
+  }
+  @media (max-width: 34rem) {
+    .sp-plot-bar { grid-template-columns: 1fr; }
+    .sp-inspector { position: static; max-width: none; border-radius: 0; border-left: 0; border-right: 0; border-bottom: 0; backdrop-filter: none; }
+    .sp-viewport { height: 380px; }
+  }
+</style>

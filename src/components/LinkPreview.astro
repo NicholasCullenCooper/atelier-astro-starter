@@ -1,0 +1,177 @@
+---
+import { sitePath } from '../lib/site';
+const manifestUrl = sitePath('link-previews.json').replace(/\/$/, '');
+---
+<link-preview data-manifest={manifestUrl} aria-hidden="true">
+  <div class="lp-card" hidden>
+    <div class="lp-meta font-mono-arch">
+      <span class="lp-section"></span>
+      <span class="lp-date"></span>
+    </div>
+    <strong class="lp-title font-display"></strong>
+    <p class="lp-desc"></p>
+  </div>
+</link-preview>
+
+<script>
+  interface PreviewEntry {
+    section: string;
+    title: string;
+    description: string;
+    meta: string;
+  }
+
+  class LinkPreview extends HTMLElement {
+    private controller?: AbortController;
+    private cache: Record<string, PreviewEntry> | null = null;
+    private showTimer?: number;
+    private hideTimer?: number;
+
+    connectedCallback() {
+      this.controller?.abort();
+      const controller = new AbortController();
+      this.controller = controller;
+      const { signal } = controller;
+
+      const card = this.querySelector<HTMLElement>('.lp-card');
+      const secEl = this.querySelector<HTMLElement>('.lp-section');
+      const dateEl = this.querySelector<HTMLElement>('.lp-date');
+      const titleEl = this.querySelector<HTMLElement>('.lp-title');
+      const descEl = this.querySelector<HTMLElement>('.lp-desc');
+      if (!card || !secEl || !dateEl || !titleEl || !descEl) return;
+
+      const manifestUrl = this.dataset.manifest || '/link-previews.json';
+      const loadManifest = async () => {
+        if (this.cache) return this.cache;
+        try {
+          const res = await fetch(manifestUrl);
+          if (!res.ok) return null;
+          this.cache = await res.json();
+          return this.cache;
+        } catch {
+          return null;
+        }
+      };
+
+      const normalize = (href: string) => {
+        try {
+          const u = new URL(href, location.origin);
+          if (u.origin !== location.origin) return null;
+          return u.pathname.replace(/\/?$/, '/');
+        } catch {
+          return null;
+        }
+      };
+
+      const positionCard = (anchor: HTMLAnchorElement) => {
+        const rect = anchor.getBoundingClientRect();
+        const cardW = Math.min(340, window.innerWidth - 24);
+        const left = Math.max(12, Math.min(window.innerWidth - cardW - 12, rect.left));
+        const spaceBelow = window.innerHeight - rect.bottom;
+        const top = spaceBelow > 170 ? rect.bottom + 10 : Math.max(12, rect.top - 156);
+        card.style.left = `${left}px`;
+        card.style.top = `${top}px`;
+      };
+
+      const hide = () => {
+        window.clearTimeout(this.showTimer);
+        card.hidden = true;
+      };
+
+      const scheduleShow = (anchor: HTMLAnchorElement) => {
+        const key = normalize(anchor.href);
+        if (!key || key === location.pathname.replace(/\/?$/, '/')) return;
+        window.clearTimeout(this.hideTimer);
+        window.clearTimeout(this.showTimer);
+        this.showTimer = window.setTimeout(async () => {
+          const map = await loadManifest();
+          const entry = map?.[key];
+          if (!entry) return;
+          secEl.textContent = entry.section.toUpperCase();
+          dateEl.textContent = entry.meta;
+          titleEl.textContent = entry.title;
+          descEl.textContent = entry.description;
+          positionCard(anchor);
+          card.hidden = false;
+        }, 180);
+      };
+
+      document.addEventListener(
+        'pointerover',
+        (e) => {
+          if (e.pointerType === 'touch') return;
+          if (!(e.target instanceof Element)) return;
+          const anchor = e.target.closest<HTMLAnchorElement>('main a[href]');
+          if (anchor) scheduleShow(anchor);
+        },
+        { signal }
+      );
+
+      document.addEventListener(
+        'pointerout',
+        (e) => {
+          if (!(e.target instanceof Element)) return;
+          if (e.target.closest('main a[href]')) {
+            window.clearTimeout(this.showTimer);
+            this.hideTimer = window.setTimeout(hide, 120);
+          }
+        },
+        { signal }
+      );
+
+      document.addEventListener('scroll', hide, { passive: true, signal });
+      document.addEventListener('astro:before-swap', hide, { signal });
+    }
+
+    disconnectedCallback() {
+      window.clearTimeout(this.showTimer);
+      window.clearTimeout(this.hideTimer);
+      this.controller?.abort();
+    }
+  }
+
+  if (!customElements.get('link-preview')) {
+    customElements.define('link-preview', LinkPreview);
+  }
+</script>
+
+<style>
+  .lp-card {
+    position: fixed;
+    z-index: 70;
+    width: min(21.5rem, calc(100vw - 1.5rem));
+    padding: 0.9rem 1.05rem;
+    background: var(--bg);
+    color: var(--ink);
+    border: 1.5px solid var(--hair-strong);
+    border-top: 3px solid var(--blue);
+    border-radius: 12px;
+    box-shadow: 0 14px 32px rgba(16, 27, 22, 0.16);
+    pointer-events: none;
+  }
+  .lp-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 0.66rem;
+    letter-spacing: 0.05em;
+    color: var(--mute);
+    margin-bottom: 0.3rem;
+  }
+  .lp-section {
+    color: var(--blue);
+    font-weight: 700;
+  }
+  .lp-title {
+    display: block;
+    font-size: 1.08rem;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    margin-bottom: 0.35rem;
+  }
+  .lp-desc {
+    margin: 0;
+    font-size: 0.82rem;
+    line-height: 1.45;
+    color: var(--ink-soft);
+  }
+</style>

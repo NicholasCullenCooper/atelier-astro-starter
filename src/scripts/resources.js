@@ -1,6 +1,11 @@
+import resourcesData from '../data/resources.json';
+
 class ResourceDirectory extends HTMLElement {
   connectedCallback() {
+    this.controller?.abort();
     this.controller = new AbortController();
+    const { signal } = this.controller;
+
     const panel = this.querySelector('.directory-tools');
     const resources = [...this.querySelectorAll('.resource')];
     const search = this.querySelector('#find');
@@ -76,34 +81,82 @@ class ResourceDirectory extends HTMLElement {
           field.value = url.href;
           field.focus();
           field.select();
-          try { copied = document.execCommand('copy'); } catch { /* Manual selection remains available. */ }
+          try { copied = document.execCommand('copy'); } catch {}
           if (copied) { field.hidden = true; button.focus(); }
         }
         button.textContent = copied ? 'Link copied' : 'Select and copy the link below';
         this.querySelector('#copy-status').textContent = copied
           ? 'Copied the link to ' + entry.querySelector('.entry-title').textContent
           : 'Permalink selected. Use your browser’s Copy command.';
-      });
-    }
+      }, { signal });
+    };
 
     if (panel) {
       panel.hidden = false;
       for (const entry of resources) addCopyControl(entry);
-      search.addEventListener('input', filterResources);
+      search.addEventListener('input', filterResources, { signal });
       for (const button of subjects) {
         button.addEventListener('click', () => {
           category = button.dataset.subject;
           filterResources();
-        });
+        }, { signal });
       }
-      reset.addEventListener('click', () => { clearFilters(); search.focus(); });
+      reset.addEventListener('click', () => { clearFilters(); search.focus(); }, { signal });
       filterResources();
+
+      // "/" shortcut focuses resource filter search
+      document.addEventListener('keydown', (e) => {
+        if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+        if (e.target instanceof Element && e.target.closest('input, textarea, select, dialog[open]')) return;
+        e.preventDefault();
+        search.focus();
+      }, { signal });
     }
 
-    window.addEventListener('hashchange', revealHash, {signal: this.controller.signal});
+    // Localhost-only "+ Add resource" exporter
+    if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+      const addBtn = document.querySelector('[data-add-resource]');
+      const form = this.querySelector('.add-resource-form');
+      const cancelBtn = this.querySelector('[data-cancel-add]');
+      if (addBtn && form) {
+        addBtn.hidden = false;
+        addBtn.addEventListener('click', () => { form.hidden = !form.hidden; }, { signal });
+        cancelBtn?.addEventListener('click', () => { form.hidden = true; }, { signal });
+        form.addEventListener('submit', (e) => {
+          e.preventDefault();
+          const fd = new FormData(form);
+          const title = String(fd.get('title') || '').trim();
+          const id = title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'resource-' + Date.now();
+          const entry = {
+            id,
+            category: String(fd.get('category') || 'Websites').trim(),
+            title,
+            provider: String(fd.get('provider') || '').trim(),
+            url: String(fd.get('url') || '').trim(),
+            keywords: '',
+            note: String(fd.get('note') || '').trim(),
+            cta: 'Open guide',
+          };
+          const updated = [entry, ...resourcesData];
+          const blob = new Blob([JSON.stringify(updated, null, 2) + '\n'], { type: 'application/json' });
+          const link = document.createElement('a');
+          link.href = URL.createObjectURL(blob);
+          link.download = 'resources.json';
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+          form.reset();
+          form.hidden = true;
+        }, { signal });
+      }
+    }
+
+    window.addEventListener('hashchange', revealHash, { signal });
     revealHash();
   }
 
   disconnectedCallback() { this.controller?.abort(); }
 }
-customElements.define('resource-directory', ResourceDirectory);
+
+if (!customElements.get('resource-directory')) {
+  customElements.define('resource-directory', ResourceDirectory);
+}

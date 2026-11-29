@@ -1,0 +1,195 @@
+---
+interface Props {
+  src: string;
+  caption?: string;
+  height?: string;
+}
+const { src, caption = 'Interactive 3D GLB model viewer — drag to orbit, scroll to zoom.', height = '420px' } = Astro.props;
+---
+<model-stage class="ms-wrap" data-src={src} style={`--ms-h:${height};`}>
+  <div class="ms-viewport">
+    <canvas class="ms-canvas"></canvas>
+    <p class="ms-status font-mono-arch">LOADING 3D MODEL…</p>
+  </div>
+  <div class="ms-bar font-mono-arch">
+    <span>{caption}</span>
+    <button type="button" data-ms-reset>Reset Camera</button>
+  </div>
+</model-stage>
+
+<script>
+  class ModelStage extends HTMLElement {
+    private controller?: AbortController;
+    private rafId: number | null = null;
+
+    connectedCallback() {
+      this.controller?.abort();
+      const controller = new AbortController();
+      this.controller = controller;
+      void this.boot(controller.signal);
+    }
+
+    disconnectedCallback() {
+      if (this.rafId !== null) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+      this.controller?.abort();
+    }
+
+    private async boot(signal: AbortSignal) {
+      const canvas = this.querySelector<HTMLCanvasElement>('.ms-canvas');
+      const status = this.querySelector<HTMLElement>('.ms-status');
+      const resetBtn = this.querySelector<HTMLButtonElement>('[data-ms-reset]');
+      const src = this.dataset.src;
+      if (!canvas || !status || !src) return;
+
+      try {
+        const THREE = await import('three');
+        const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
+        if (signal.aborted) return;
+
+        const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(40, 1, 0.05, 100);
+        scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1.1));
+        const key = new THREE.DirectionalLight(0xfff5e4, 1.4);
+        key.position.set(5, 8, 6);
+        scene.add(key);
+
+        let theta = 0.6;
+        let phi = 1.15;
+        let radius = 4.2;
+        let targetTheta = theta;
+        let targetPhi = phi;
+        let targetRadius = radius;
+        const center = new THREE.Vector3();
+
+        const loader = new GLTFLoader();
+        loader.load(
+          src,
+          (gltf) => {
+            if (signal.aborted) return;
+            const root = gltf.scene;
+            const box = new THREE.Box3().setFromObject(root);
+            const size = box.getSize(new THREE.Vector3());
+            box.getCenter(center);
+            root.position.sub(center);
+            const maxDim = Math.max(size.x, size.y, size.z, 0.1);
+            root.scale.setScalar(2.4 / maxDim);
+            scene.add(root);
+            status.hidden = true;
+          },
+          undefined,
+          () => {
+            status.textContent = `Drop a Draco/glTF model at ${src} to render it here.`;
+          }
+        );
+
+        let dragging = false;
+        let lx = 0;
+        let ly = 0;
+        canvas.addEventListener('pointerdown', (e) => { dragging = true; lx = e.clientX; ly = e.clientY; }, { signal });
+        window.addEventListener('pointerup', () => { dragging = false; }, { signal });
+        canvas.addEventListener('pointermove', (e) => {
+          if (!dragging) return;
+          targetTheta -= (e.clientX - lx) * 0.008;
+          targetPhi = Math.max(0.35, Math.min(2.6, targetPhi - (e.clientY - ly) * 0.006));
+          lx = e.clientX; ly = e.clientY;
+        }, { signal });
+        canvas.addEventListener('wheel', (e) => {
+          e.preventDefault();
+          targetRadius = Math.max(1.8, Math.min(12, targetRadius + e.deltaY * 0.006));
+        }, { passive: false, signal });
+        resetBtn?.addEventListener('click', () => { targetTheta = 0.6; targetPhi = 1.15; targetRadius = 4.2; }, { signal });
+
+        const resize = () => {
+          const w = canvas.parentElement?.clientWidth || 600;
+          const h = canvas.parentElement?.clientHeight || 420;
+          camera.aspect = w / h;
+          camera.updateProjectionMatrix();
+          renderer.setSize(w, h, false);
+        };
+        window.addEventListener('resize', resize, { signal });
+        resize();
+
+        const loop = () => {
+          if (signal.aborted) return;
+          if (!dragging) targetTheta += 0.003;
+          theta += (targetTheta - theta) * 0.1;
+          phi += (targetPhi - phi) * 0.1;
+          radius += (targetRadius - radius) * 0.1;
+          camera.position.set(
+            radius * Math.sin(phi) * Math.sin(theta),
+            radius * Math.cos(phi),
+            radius * Math.sin(phi) * Math.cos(theta)
+          );
+          camera.lookAt(0, 0, 0);
+          renderer.render(scene, camera);
+          this.rafId = requestAnimationFrame(loop);
+        };
+        this.rafId = requestAnimationFrame(loop);
+      } catch {
+        status.textContent = 'WebGL model viewer unavailable on this device.';
+      }
+    }
+  }
+
+  if (!customElements.get('model-stage')) {
+    customElements.define('model-stage', ModelStage);
+  }
+</script>
+
+<style>
+  .ms-wrap {
+    display: block;
+    margin: 2rem 0;
+    border: 1.5px solid var(--hair-strong);
+    border-radius: 16px;
+    overflow: hidden;
+    background: var(--bg-elev);
+  }
+  .ms-viewport {
+    position: relative;
+    height: var(--ms-h, 420px);
+  }
+  .ms-canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: grab;
+  }
+  .ms-status {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    margin: 0;
+    padding: 1rem;
+    text-align: center;
+    font-size: 0.76rem;
+    color: var(--mute);
+  }
+  .ms-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.65rem 1rem;
+    border-top: 1px solid var(--hair);
+    background: var(--bg);
+    font-size: 0.7rem;
+    color: var(--mute);
+  }
+  .ms-bar button {
+    border: 1px solid var(--hair);
+    border-radius: 999px;
+    padding: 0.25rem 0.65rem;
+    font-size: 0.66rem;
+    text-transform: uppercase;
+    color: var(--ink);
+  }
+</style>

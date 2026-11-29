@@ -1,6 +1,7 @@
 ---
 import { ClientRouter } from 'astro:transitions';
 import SiteSearch from '../components/SiteSearch.astro';
+import LinkPreview from '../components/LinkPreview.astro';
 import { sections, sitePath } from '../lib/site';
 import '../styles/global.css';
 
@@ -9,7 +10,7 @@ interface Props {
   description?: string;
   itemTitle?: string;
 }
-const { title, description = 'Essays, presentations, games and notes from the Atelier.', itemTitle } = Astro.props;
+const { title, description = 'A sunlit digital homestead — essays, slide talks, cozy games, and field notes.', itemTitle } = Astro.props;
 const path = Astro.url.pathname.replace(/\/index\.html$/, '/').replace(/\/?$/, '/');
 const section = sections.find(name => path.startsWith(sitePath(name.toLowerCase())));
 const sectionPlurals: Record<string, string> = {
@@ -22,7 +23,7 @@ const sectionPlurals: Record<string, string> = {
 const nav = ['Home', ...sections];
 ---
 <!doctype html>
-<html lang="en" data-theme="limestone">
+<html lang="en" data-sky="noon" data-theme="limestone">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -31,7 +32,14 @@ const nav = ['Home', ...sections];
     <script is:inline>
       try {
         const root = document.documentElement;
-        root.dataset.theme = localStorage.getItem('atelier-theme') === 'slate' ? 'slate' : 'limestone';
+        const saved = localStorage.getItem('sunstead-sky');
+        let sky = saved;
+        if (!sky || !['dawn', 'noon', 'golden', 'night'].includes(sky)) {
+          const h = new Date().getHours() + new Date().getMinutes() / 60;
+          sky = h < 6 || h >= 19.5 ? 'night' : h < 9.5 ? 'dawn' : h < 16.5 ? 'noon' : 'golden';
+        }
+        root.dataset.sky = sky;
+        root.dataset.theme = sky === 'night' ? 'slate' : 'limestone';
         root.dataset.grid = localStorage.getItem('atelier-grid') === 'true' ? 'true' : 'false';
       } catch {}
     </script>
@@ -47,15 +55,15 @@ const nav = ['Home', ...sections];
     <div class="drafting-crosshair-x" id="draftingCrossX" aria-hidden="true"></div>
     <div class="drafting-crosshair-y" id="draftingCrossY" aria-hidden="true"></div>
     <div class="drafting-hud" id="draftingHud" aria-hidden="true">
-      <span id="hudViewport">VIEWPORT // 0000 × 0000</span>
+      <span id="hudViewport">TERRACE // 0000 × 0000</span>
       <span id="hudPointer">X: 000 · Y: 000</span>
-      <span>12-COL SWISS GRID</span>
+      <span>12-COL CONTOUR GRID</span>
     </div>
 
     <header class="site-header" transition:name="site-header">
-      <a href={sitePath()} class="brand font-display" aria-label="Atelier home">
-        <span class="brand-mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-        ATELIER // 01
+      <a href={sitePath()} class="brand font-display" aria-label="Sunstead home">
+        <span class="brand-sun" aria-hidden="true"></span>
+        SUNSTEAD
       </a>
       <nav aria-label="Site navigation" class="site-nav font-mono-arch">
         {nav.map(name => (
@@ -65,8 +73,8 @@ const nav = ['Home', ...sections];
       </nav>
       <div class="header-tools font-mono-arch">
         <button type="button" id="searchToggle" aria-label="Search site (Command K)">Search</button>
-        <button type="button" id="gridToggle" aria-label="Show layout grid" aria-pressed="false">Grid</button>
-        <button type="button" id="themeToggle" aria-label="Use slate theme" aria-pressed="false">Slate</button>
+        <button type="button" id="gridToggle" aria-label="Show contour grid" aria-pressed="false">Contours</button>
+        <button type="button" id="skyToggle" aria-label="Cycle time of day">Noon ☀</button>
       </div>
     </header>
     {section && itemTitle && (
@@ -79,7 +87,15 @@ const nav = ['Home', ...sections];
       <slot />
     </main>
     <SiteSearch />
+    <LinkPreview />
     <script>
+      const SKY_ORDER = ['dawn', 'noon', 'golden', 'night'] as const;
+      const SKY_LABELS: Record<string, string> = {
+        dawn: 'Dawn ◐',
+        noon: 'Noon ☀',
+        golden: 'Golden ◑',
+        night: 'Firefly ✦',
+      };
       let hudController: AbortController | undefined;
 
       function updateViewportHud() {
@@ -88,7 +104,7 @@ const nav = ['Home', ...sections];
         const w = window.innerWidth;
         const h = window.innerHeight;
         const bp = w >= 1024 ? 'DESKTOP' : w >= 608 ? 'TABLET' : 'MOBILE';
-        el.textContent = `VIEWPORT // ${w} × ${h} · ${bp}`;
+        el.textContent = `TERRACE // ${w} × ${h} · ${bp}`;
       }
 
       function syncDraftingHud() {
@@ -112,13 +128,12 @@ const nav = ['Home', ...sections];
       }
 
       function syncControls() {
-        const { theme, grid } = document.documentElement.dataset;
-        const isSlate = theme === 'slate';
-        const themeBtn = document.getElementById('themeToggle');
-        if (themeBtn) {
-          themeBtn.setAttribute('aria-pressed', String(isSlate));
-          themeBtn.setAttribute('aria-label', isSlate ? 'Use limestone theme' : 'Use slate theme');
-          themeBtn.textContent = isSlate ? 'Limestone' : 'Slate';
+        const { sky = 'noon', grid } = document.documentElement.dataset;
+        document.documentElement.dataset.theme = sky === 'night' ? 'slate' : 'limestone';
+        const skyBtn = document.getElementById('skyToggle');
+        if (skyBtn) {
+          skyBtn.textContent = SKY_LABELS[sky] || 'Noon ☀';
+          skyBtn.setAttribute('aria-pressed', String(sky === 'night'));
         }
         document.getElementById('gridToggle')?.setAttribute('aria-pressed', String(grid === 'true'));
         syncDraftingHud();
@@ -127,18 +142,31 @@ const nav = ['Home', ...sections];
       document.addEventListener('click', event => {
         if (!(event.target instanceof Element)) return;
         const id = event.target.closest('button')?.id;
-        if (id !== 'themeToggle' && id !== 'gridToggle') return;
-        const flags = document.documentElement.dataset;
-        const option = id === 'themeToggle' ? 'theme' : 'grid';
-        const value = option === 'theme' ? (flags.theme === 'slate' ? 'limestone' : 'slate') : String(flags.grid !== 'true');
-        flags[option] = value;
-        try { localStorage.setItem('atelier-' + option, value); } catch {}
-        syncControls();
+        if (id === 'skyToggle') {
+          const cur = (document.documentElement.dataset.sky || 'noon') as (typeof SKY_ORDER)[number];
+          const next = SKY_ORDER[(SKY_ORDER.indexOf(cur) + 1) % SKY_ORDER.length];
+          document.documentElement.dataset.sky = next;
+          document.documentElement.dataset.theme = next === 'night' ? 'slate' : 'limestone';
+          try { localStorage.setItem('sunstead-sky', next); } catch {}
+          window.dispatchEvent(new CustomEvent('sunstead:sky-change', { detail: { sky: next } }));
+          syncControls();
+        } else if (id === 'gridToggle') {
+          const next = String(document.documentElement.dataset.grid !== 'true');
+          document.documentElement.dataset.grid = next;
+          try { localStorage.setItem('atelier-grid', next); } catch {}
+          syncControls();
+        }
       });
+
+      window.addEventListener('sunstead:sky-change', syncControls);
 
       document.addEventListener('astro:before-swap', event => {
         const flags = document.documentElement.dataset;
-        Object.assign(event.newDocument.documentElement.dataset, {theme: flags.theme, grid: flags.grid || 'false'});
+        Object.assign(event.newDocument.documentElement.dataset, {
+          sky: flags.sky || 'noon',
+          theme: flags.theme || 'limestone',
+          grid: flags.grid || 'false',
+        });
       });
       document.addEventListener('astro:page-load', syncControls);
       syncControls();

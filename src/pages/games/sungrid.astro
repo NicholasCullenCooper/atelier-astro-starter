@@ -1,0 +1,9 @@
+---
+import GameLayout from '../../layouts/GameLayout.astro';
+import SungridGame from '../../components/SungridGame';
+import { games } from '../../data/games';
+const game = games.find(({ slug }) => slug === 'sungrid')!;
+---
+<GameLayout title={game.title} description={game.description} slug={game.slug}>
+  <SungridGame client:load />
+</GameLayout>

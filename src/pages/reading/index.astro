@@ -8,9 +8,25 @@ const entries = [...reading].sort((a,b) => b.date.localeCompare(a.date));
 <BaseLayout title="What I’m reading · Atelier" description="A dated reading list with occasional comments.">
   <reading-list>
     <SectionHeading title="What I’m reading">
-      <button class="text-action" type="button" data-edit hidden>Edit comments</button>
+      <div style="display:flex;gap:1rem;flex-wrap:wrap;">
+        <button class="text-action" type="button" data-add-reading hidden>+ Add entry</button>
+        <button class="text-action" type="button" data-edit hidden>Edit comments</button>
+      </div>
     </SectionHeading>
-    <form>
+    <form class="add-reading-form" hidden>
+      <div class="add-reading-grid">
+        <input type="text" name="title" placeholder="Title" required />
+        <input type="text" name="author" placeholder="Author" required />
+        <input type="url" name="url" placeholder="https://…" required />
+        <input type="date" name="date" required />
+      </div>
+      <textarea name="comment" rows="2" placeholder="Optional note…"></textarea>
+      <div class="edit-actions">
+        <button class="text-action" type="submit">Add &amp; download reading.json</button>
+        <button class="text-action" type="button" data-cancel-add>Cancel</button>
+      </div>
+    </form>
+    <form class="reading-edit-form">
       <ol aria-label="Reading list, newest first">
         {entries.map(entry => <li id={entry.id} class="reading-row">
           <time class="entry-meta font-mono-arch" datetime={entry.date}>{formatDate(new Date(entry.date))}</time>
@@ -37,6 +53,11 @@ const entries = [...reading].sort((a,b) => b.date.localeCompare(a.date));
 </script>
 <style>
   reading-list { display: block; }
+  .add-reading-form { margin-top: 1.25rem; padding: 1rem; border: 1px solid var(--hair-strong); border-radius: 14px; background: var(--bg-elev); display: grid; gap: 0.75rem; }
+  .add-reading-form[hidden] { display: none; }
+  .add-reading-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 0.6rem; }
+  .add-reading-form input { padding: 0.5rem 0.65rem; border: 1px solid var(--hair); background: var(--bg); font-size: 0.88rem; }
+  .add-reading-form textarea { width: 100%; margin-top: 0; background: var(--bg); border: 1px solid var(--hair); font-size: 0.88rem; }
   .reading-row { display: grid; grid-template-columns: minmax(8rem, 1fr) minmax(0, 5fr); align-items: baseline; gap: .45rem 2rem; padding: 1.3rem 0; border-bottom: 1px solid var(--hair); }
   .reading-author, .edit-status, small { color: var(--mute); font-size: .88rem; }
   .reading-author { margin-top: .22rem; }

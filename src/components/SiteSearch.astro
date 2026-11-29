@@ -1,22 +1,36 @@
 ---
 import { sitePath } from '../lib/site';
+
 const pagefindUrl = sitePath('pagefind/pagefind.js').replace(/\/$/, '');
+const manifestUrl = sitePath('link-previews.json').replace(/\/$/, '');
+const navTargets = {
+  home: sitePath(''),
+  blog: sitePath('blog'),
+  slides: sitePath('slides'),
+  games: sitePath('games'),
+  reading: sitePath('reading'),
+  resources: sitePath('resources'),
+};
 ---
-<site-search data-pagefind-url={pagefindUrl}>
-  <dialog class="search-dialog" aria-label="Search site">
+<site-search
+  data-pagefind-url={pagefindUrl}
+  data-manifest-url={manifestUrl}
+  data-nav={JSON.stringify(navTargets)}
+>
+  <dialog class="search-dialog" aria-label="Command palette and site search">
     <div class="search-head">
-      <label class="font-mono-arch search-prefix" for="site-search-input">Search</label>
+      <label class="font-mono-arch search-prefix" for="site-search-input">⌘K</label>
       <input
         id="site-search-input"
         type="search"
-        placeholder="Search essays, slides, games, notes…"
+        placeholder="Search pages or run a command (theme, grid, random, copy)…"
         autocomplete="off"
         spellcheck="false"
       />
-      <button type="button" class="search-close font-mono-arch" data-close aria-label="Close search">ESC</button>
+      <button type="button" class="search-close font-mono-arch" data-close aria-label="Close palette">ESC</button>
     </div>
     <p class="search-status font-mono-arch" role="status"></p>
-    <ul class="search-results" aria-label="Search results"></ul>
+    <ul class="search-results" role="listbox" aria-label="Commands and search results"></ul>
   </dialog>
 </site-search>
 
@@ -29,11 +43,24 @@ const pagefindUrl = sitePath('pagefind/pagefind.js').replace(/\/$/, '');
     init?: () => Promise<void>;
     search: (query: string) => Promise<{ results: PagefindResult[] }>;
   }
+  interface PreviewEntry {
+    section: string;
+    title: string;
+    description: string;
+    meta: string;
+  }
+  interface PaletteItem {
+    badge: string;
+    title: string;
+    subtitle: string;
+    run: () => void;
+  }
 
   class SiteSearch extends HTMLElement {
     private controller?: AbortController;
     private pagefind: PagefindModule | null = null;
-    private loadFailed = false;
+    private manifest: Record<string, PreviewEntry> | null = null;
+    private pagefindUnavailable = false;
     private timer?: number;
 
     connectedCallback() {
@@ -47,62 +74,188 @@ const pagefindUrl = sitePath('pagefind/pagefind.js').replace(/\/$/, '');
       this.controller?.abort();
       this.controller = new AbortController();
       const { signal } = this.controller;
+
       const pagefindUrl = this.dataset.pagefindUrl || '/pagefind/pagefind.js';
+      const manifestUrl = this.dataset.manifestUrl || '/link-previews.json';
+      const nav: Record<string, string> = JSON.parse(this.dataset.nav || '{}');
+
+      let currentItems: PaletteItem[] = [];
+      let activeIdx = 0;
+
+      const closeDialog = () => {
+        if (dialog.open) dialog.close();
+      };
+
+      const ensureManifest = async () => {
+        if (this.manifest) return this.manifest;
+        try {
+          const res = await fetch(manifestUrl);
+          if (res.ok) this.manifest = await res.json();
+        } catch {}
+        return this.manifest;
+      };
 
       const ensurePagefind = async () => {
-        if (this.pagefind || this.loadFailed) return this.pagefind;
+        if (this.pagefind || this.pagefindUnavailable) return this.pagefind;
         try {
           const mod: PagefindModule = await import(/* @vite-ignore */ pagefindUrl);
           if (typeof mod.init === 'function') await mod.init();
           this.pagefind = mod;
           return mod;
         } catch {
-          this.loadFailed = true;
-          status.textContent = 'Search index is built during production build. Run "npm run build && npm run preview" to test locally.';
+          this.pagefindUnavailable = true;
           return null;
         }
       };
 
+      const buildCommands = (): PaletteItem[] => [
+        {
+          badge: 'ACTION',
+          title: 'Cycle Lighting (Dawn / Noon / Golden / Firefly)',
+          subtitle: 'Switch the time-of-day palette across the site',
+          run: () => {
+            document.getElementById('skyToggle')?.click();
+            closeDialog();
+          },
+        },
+        {
+          badge: 'ACTION',
+          title: 'Toggle Contour Grid HUD',
+          subtitle: 'Show or hide the 12-column blueprint overlay & cursor coordinates',
+          run: () => {
+            document.getElementById('gridToggle')?.click();
+            closeDialog();
+          },
+        },
+        {
+          badge: 'ACTION',
+          title: 'Open Random Essay or Project',
+          subtitle: 'Jump to a random page from your static index',
+          run: async () => {
+            const map = await ensureManifest();
+            const urls = map ? Object.keys(map) : [nav.blog];
+            const pick = urls[Math.floor(Math.random() * urls.length)];
+            closeDialog();
+            if (pick) window.location.href = pick;
+          },
+        },
+        {
+          badge: 'ACTION',
+          title: 'Copy Current Page URL',
+          subtitle: location.href,
+          run: async () => {
+            try {
+              await navigator.clipboard.writeText(location.href);
+              status.textContent = 'Copied current URL to clipboard.';
+            } catch {
+              status.textContent = 'Could not copy automatically—copy from address bar.';
+            }
+          },
+        },
+        { badge: 'GO', title: 'Home', subtitle: nav.home, run: () => { closeDialog(); window.location.href = nav.home; } },
+        { badge: 'GO', title: 'Blog & Scrollytelling', subtitle: nav.blog, run: () => { closeDialog(); window.location.href = nav.blog; } },
+        { badge: 'GO', title: 'Presentations (Slides)', subtitle: nav.slides, run: () => { closeDialog(); window.location.href = nav.slides; } },
+        { badge: 'GO', title: 'Mini-Games', subtitle: nav.games, run: () => { closeDialog(); window.location.href = nav.games; } },
+        { badge: 'GO', title: 'Reading List', subtitle: nav.reading, run: () => { closeDialog(); window.location.href = nav.reading; } },
+        { badge: 'GO', title: 'Resources', subtitle: nav.resources, run: () => { closeDialog(); window.location.href = nav.resources; } },
+      ];
+
+      const escapeHtml = (str: string) =>
+        str.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+
+      const renderItems = (items: PaletteItem[], statusText: string) => {
+        currentItems = items;
+        activeIdx = 0;
+        status.textContent = statusText;
+        list.innerHTML = items
+          .map(
+            (item, i) => `
+            <li>
+              <button type="button" class="search-hit" data-palette-idx="${i}" aria-selected="${i === 0}">
+                <span class="hit-top">
+                  <strong class="font-display">${escapeHtml(item.title)}</strong>
+                  <span class="hit-badge font-mono-arch">${escapeHtml(item.badge)}</span>
+                </span>
+                <span class="search-excerpt">${item.subtitle}</span>
+              </button>
+            </li>`
+          )
+          .join('');
+      };
+
+      const updateHighlight = () => {
+        list.querySelectorAll<HTMLButtonElement>('[data-palette-idx]').forEach((btn, i) => {
+          btn.setAttribute('aria-selected', String(i === activeIdx));
+          if (i === activeIdx) btn.scrollIntoView({ block: 'nearest' });
+        });
+      };
+
+      const runQuery = async (raw: string) => {
+        const q = raw.trim().toLowerCase();
+        const commands = buildCommands();
+
+        if (!q) {
+          renderItems(commands.slice(0, 8), 'QUICK COMMANDS · ↑↓ NAVIGATE · ENTER RUN · TYPE TO SEARCH');
+          return;
+        }
+
+        const matchedCommands = commands.filter(
+          (c) => c.title.toLowerCase().includes(q) || c.subtitle.toLowerCase().includes(q) || c.badge.toLowerCase().includes(q)
+        );
+
+        // Search static link-previews manifest (works in dev AND production)
+        const map = await ensureManifest();
+        const manifestMatches: PaletteItem[] = [];
+        const seenUrls = new Set<string>();
+        if (map) {
+          for (const [url, entry] of Object.entries(map)) {
+            const hay = `${entry.title} ${entry.description} ${entry.section}`.toLowerCase();
+            if (hay.includes(q)) {
+              seenUrls.add(url);
+              manifestMatches.push({
+                badge: entry.section.toUpperCase(),
+                title: entry.title,
+                subtitle: escapeHtml(entry.description),
+                run: () => { closeDialog(); window.location.href = url; },
+              });
+            }
+          }
+        }
+
+        // Enhance with Pagefind full-text excerpt hits when available
+        const pf = await ensurePagefind();
+        const pfMatches: PaletteItem[] = [];
+        if (pf) {
+          const { results } = await pf.search(raw.trim());
+          const top = await Promise.all(results.slice(0, 6).map((r) => r.data()));
+          if (input.value.trim().toLowerCase() !== q) return;
+          for (const hit of top) {
+            const norm = hit.url.replace(/\/?$/, '/');
+            if (seenUrls.has(norm)) continue;
+            pfMatches.push({
+              badge: 'FULL-TEXT',
+              title: hit.meta?.title || hit.url,
+              subtitle: hit.excerpt,
+              run: () => { closeDialog(); window.location.href = hit.url; },
+            });
+          }
+        }
+
+        const combined = [...matchedCommands, ...manifestMatches, ...pfMatches].slice(0, 10);
+        if (!combined.length) {
+          renderItems([], `No commands or pages matching “${raw.trim()}”.`);
+          return;
+        }
+        renderItems(combined, `${combined.length} ${combined.length === 1 ? 'match' : 'matches'} · ↑↓ SELECT · ENTER OPEN`);
+      };
+
       const openDialog = () => {
         if (!dialog.open) dialog.showModal();
-        input.focus();
-        input.select();
+        input.value = '';
+        void runQuery('');
+        void ensureManifest();
         void ensurePagefind();
-      };
-
-      const closeDialog = () => {
-        if (dialog.open) dialog.close();
-      };
-
-      const runSearch = async (raw: string) => {
-        const query = raw.trim();
-        if (!query) {
-          list.innerHTML = '';
-          status.textContent = this.loadFailed
-            ? 'Search index is built during production build. Run "npm run build && npm run preview" to test locally.'
-            : 'Type to search across all static pages.';
-          return;
-        }
-        const pf = await ensurePagefind();
-        if (!pf) return;
-        status.textContent = 'Searching…';
-        const { results } = await pf.search(query);
-        const top = await Promise.all(results.slice(0, 8).map((r) => r.data()));
-        if (input.value.trim() !== query) return;
-
-        if (!top.length) {
-          list.innerHTML = '';
-          status.textContent = `No matches for “${query}”.`;
-          return;
-        }
-
-        status.textContent = `${results.length} ${results.length === 1 ? 'result' : 'results'}`;
-        list.innerHTML = top
-          .map((item) => {
-            const title = (item.meta?.title || item.url).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
-            return `<li><a href="${item.url}" class="search-hit"><strong class="font-display">${title}</strong><span class="search-excerpt">${item.excerpt}</span><span class="search-url font-mono-arch">${item.url}</span></a></li>`;
-          })
-          .join('');
+        input.focus();
       };
 
       document.addEventListener(
@@ -126,11 +279,22 @@ const pagefindUrl = sitePath('pagefind/pagefind.js').replace(/\/$/, '');
         { signal }
       );
 
-      closeBtn.addEventListener('click', closeDialog, { signal });
-      dialog.addEventListener(
-        'click',
+      input.addEventListener(
+        'keydown',
         (event) => {
-          if (event.target === dialog) closeDialog();
+          if (!currentItems.length) return;
+          if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            activeIdx = (activeIdx + 1) % currentItems.length;
+            updateHighlight();
+          } else if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            activeIdx = (activeIdx - 1 + currentItems.length) % currentItems.length;
+            updateHighlight();
+          } else if (event.key === 'Enter') {
+            event.preventDefault();
+            currentItems[activeIdx]?.run();
+          }
         },
         { signal }
       );
@@ -138,21 +302,20 @@ const pagefindUrl = sitePath('pagefind/pagefind.js').replace(/\/$/, '');
       list.addEventListener(
         'click',
         (event) => {
-          if (event.target instanceof Element && event.target.closest('a')) closeDialog();
+          if (!(event.target instanceof Element)) return;
+          const btn = event.target.closest<HTMLButtonElement>('[data-palette-idx]');
+          if (!btn) return;
+          currentItems[Number(btn.dataset.paletteIdx)]?.run();
         },
         { signal }
       );
 
-      input.addEventListener(
-        'input',
-        () => {
-          window.clearTimeout(this.timer);
-          this.timer = window.setTimeout(() => void runSearch(input.value), 120);
-        },
-        { signal }
-      );
-
-      status.textContent = 'Type to search across all static pages.';
+      closeBtn.addEventListener('click', closeDialog, { signal });
+      dialog.addEventListener('click', (e) => { if (e.target === dialog) closeDialog(); }, { signal });
+      input.addEventListener('input', () => {
+        window.clearTimeout(this.timer);
+        this.timer = window.setTimeout(() => void runQuery(input.value), 100);
+      }, { signal });
     }
 
     disconnectedCallback() {
@@ -168,15 +331,17 @@ const pagefindUrl = sitePath('pagefind/pagefind.js').replace(/\/$/, '');
 
 <style>
   .search-dialog {
-    width: min(40rem, calc(100vw - 2rem));
-    margin: 10vh auto auto;
+    width: min(42rem, calc(100vw - 2rem));
+    margin: 9vh auto auto;
     padding: 0;
     background: var(--bg);
     color: var(--ink);
     border: 1.5px solid var(--hair-strong);
+    border-radius: 16px;
+    overflow: hidden;
   }
   .search-dialog::backdrop {
-    background: rgba(18, 19, 18, 0.72);
+    background: rgba(16, 27, 22, 0.72);
   }
   .search-head {
     display: flex;
@@ -187,9 +352,8 @@ const pagefindUrl = sitePath('pagefind/pagefind.js').replace(/\/$/, '');
   }
   .search-prefix {
     font-size: 0.72rem;
-    text-transform: uppercase;
     color: var(--red);
-    font-weight: 600;
+    font-weight: 700;
   }
   .search-head input {
     flex: 1;
@@ -198,17 +362,18 @@ const pagefindUrl = sitePath('pagefind/pagefind.js').replace(/\/$/, '');
     border: 0;
     outline: none;
     color: var(--ink);
-    font: 500 1rem 'Space Grotesk', sans-serif;
+    font: 500 0.98rem 'Space Grotesk', sans-serif;
   }
   .search-close {
-    font-size: 0.7rem;
+    font-size: 0.68rem;
     border: 1px solid var(--hair);
-    padding: 0.25rem 0.5rem;
+    border-radius: 999px;
+    padding: 0.25rem 0.55rem;
   }
   .search-status {
     margin: 0;
-    padding: 0.65rem 1.1rem;
-    font-size: 0.74rem;
+    padding: 0.55rem 1.1rem;
+    font-size: 0.7rem;
     color: var(--mute);
     border-bottom: 1px solid var(--hair);
   }
@@ -220,22 +385,38 @@ const pagefindUrl = sitePath('pagefind/pagefind.js').replace(/\/$/, '');
     overflow-y: auto;
   }
   .search-results :global(.search-hit) {
+    width: 100%;
+    text-align: left;
     display: grid;
-    gap: 0.25rem;
-    padding: 0.9rem 1.1rem;
+    gap: 0.2rem;
+    padding: 0.8rem 1.1rem;
+    border: 0;
     border-bottom: 1px solid var(--hair);
+    background: transparent;
     color: var(--ink);
-    text-decoration: none;
   }
-  .search-results :global(.search-hit:hover) {
+  .search-results :global(.search-hit:hover),
+  .search-results :global(.search-hit[aria-selected='true']) {
     background: var(--bg-elev);
   }
+  .search-results :global(.hit-top) {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 0.75rem;
+  }
+  .search-results :global(.hit-badge) {
+    font-size: 0.64rem;
+    color: var(--blue);
+    font-weight: 700;
+    flex-shrink: 0;
+  }
   .search-results :global(.search-hit strong) {
-    font-size: 1.05rem;
+    font-size: 1rem;
     letter-spacing: -0.02em;
   }
   .search-results :global(.search-excerpt) {
-    font-size: 0.88rem;
+    font-size: 0.82rem;
     color: var(--ink-soft);
     line-height: 1.45;
   }
@@ -243,9 +424,5 @@ const pagefindUrl = sitePath('pagefind/pagefind.js').replace(/\/$/, '');
     background: transparent;
     color: var(--red);
     font-weight: 600;
-  }
-  .search-results :global(.search-url) {
-    font-size: 0.72rem;
-    color: var(--blue);
   }
 </style>
