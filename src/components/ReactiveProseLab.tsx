@@ -1,5 +1,6 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { playTick } from '../lib/tactile-audio';
+import { createSlideWidgetSync } from '../lib/slide-sync';
 
 interface ScrubNumberProps {
   value: number;
@@ -105,10 +106,25 @@ export function ScrubNumber({
   );
 }
 
-export default function ReactiveProseLab() {
+export default function ReactiveProseLab({ syncId = 'reactive-prose' }: { syncId?: string }) {
   const [panels, setPanels] = useState(8);
   const [sunHours, setSunHours] = useState(5.5);
   const [dailyDraw, setDailyDraw] = useState(11);
+  const syncRef = useRef<{ broadcast: (v: { panels: number; sunHours: number; dailyDraw: number }) => void } | null>(null);
+
+  useEffect(() => {
+    const sync = createSlideWidgetSync<{ panels: number; sunHours: number; dailyDraw: number }>(syncId, (r) => {
+      setPanels(r.panels);
+      setSunHours(r.sunHours);
+      setDailyDraw(r.dailyDraw);
+    });
+    syncRef.current = sync;
+    return () => sync.close();
+  }, [syncId]);
+
+  const updatePanels = (v: number) => { setPanels(v); syncRef.current?.broadcast({ panels: v, sunHours, dailyDraw }); };
+  const updateSun = (v: number) => { setSunHours(v); syncRef.current?.broadcast({ panels, sunHours: v, dailyDraw }); };
+  const updateDraw = (v: number) => { setDailyDraw(v); syncRef.current?.broadcast({ panels, sunHours, dailyDraw: v }); };
 
   const panelWatts = 400;
   const generatedKwh = Number(((panels * panelWatts * sunHours * 0.82) / 1000).toFixed(1));
@@ -126,12 +142,12 @@ export default function ReactiveProseLab() {
 
       <p style={{ margin: 0, fontSize: '1.06rem', lineHeight: 1.82, color: 'var(--ink)' }}>
         Suppose a small off-grid studio installs{' '}
-        <ScrubNumber value={panels} min={2} max={24} step={1} unit=" panels" onChange={setPanels} color="var(--blue)" />{' '}
+        <ScrubNumber value={panels} min={2} max={24} step={1} unit=" panels" onChange={updatePanels} color="var(--blue)" />{' '}
         rated at 400 W each, receiving{' '}
-        <ScrubNumber value={sunHours} min={1.5} max={9} step={0.5} unit=" peak sun hrs" onChange={setSunHours} color="var(--ochre)" />{' '}
+        <ScrubNumber value={sunHours} min={1.5} max={9} step={0.5} unit=" peak sun hrs" onChange={updateSun} color="var(--ochre)" />{' '}
         per day (at 82% system efficiency). That array yields{' '}
         <strong className="font-mono-arch" style={{ color: 'var(--blue)' }}>{generatedKwh} kWh/day</strong>. Against a studio load of{' '}
-        <ScrubNumber value={dailyDraw} min={3} max={30} step={1} unit=" kWh/day" onChange={setDailyDraw} color="var(--red)" />, you cover{' '}
+        <ScrubNumber value={dailyDraw} min={3} max={30} step={1} unit=" kWh/day" onChange={updateDraw} color="var(--red)" />, you cover{' '}
         <strong className="font-mono-arch" style={{ color: surplus ? 'var(--blue)' : 'var(--red)' }}>{offsetPct}%</strong> of daily demand—leaving a net{' '}
         <strong className="font-mono-arch" style={{ color: surplus ? 'var(--blue)' : 'var(--red)' }}>
           {surplus ? `+${netKwh} kWh surplus` : `${netKwh} kWh deficit`}

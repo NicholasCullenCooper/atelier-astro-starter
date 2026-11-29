@@ -1,20 +1,30 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { playTick } from '../lib/tactile-audio';
+import { createSlideWidgetSync } from '../lib/slide-sync';
 
 interface CompareSliderProps {
   beforeLabel?: string;
   afterLabel?: string;
   variant?: 'grid-vs-unaligned' | 'wireframe-vs-shaded';
+  syncId?: string;
 }
 
 export default function CompareSlider({
   beforeLabel = 'Unaligned Default',
   afterLabel = 'Swiss 12-Col Grid',
   variant = 'grid-vs-unaligned',
+  syncId = 'compare-slider',
 }: CompareSliderProps) {
   const [pct, setPct] = useState(52);
   const wrapRef = useRef<HTMLDivElement>(null);
   const lastStep = useRef(52);
+  const syncRef = useRef<{ broadcast: (v: number) => void } | null>(null);
+
+  useEffect(() => {
+    const sync = createSlideWidgetSync<number>(syncId, (remotePct) => setPct(remotePct));
+    syncRef.current = sync;
+    return () => sync.close();
+  }, [syncId]);
 
   const updateFromClientX = (clientX: number) => {
     const el = wrapRef.current;
@@ -22,6 +32,7 @@ export default function CompareSlider({
     const rect = el.getBoundingClientRect();
     const next = Math.max(4, Math.min(96, Math.round(((clientX - rect.left) / rect.width) * 100)));
     setPct(next);
+    syncRef.current?.broadcast(next);
     if (Math.abs(next - lastStep.current) >= 4) {
       lastStep.current = next;
       playTick(520 + next * 3);

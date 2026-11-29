@@ -33,6 +33,20 @@ const { title, description, transitionName } = Astro.props;
           <button type="button" data-draw-clear title="Clear slide annotations [C]">Clear [C]</button>
         </div>
 
+        <!-- Branching Indicator Pill (auto-shown on slides with vertical deep-dives) -->
+        <button type="button" class="branch-pill font-mono-arch" data-branch-pill hidden>↓ Deep Dive [↓]</button>
+
+        <!-- Draggable Picture-in-Picture Webcam Bubble [C] -->
+        <div class="pip-cam is-circle is-mirrored" data-pip-wrap data-size="md" hidden>
+          <video class="pip-video" data-pip-video autoplay playsinline muted></video>
+          <div class="pip-tools font-mono-arch">
+            <button type="button" data-pip-shape title="Toggle circle / square">◯</button>
+            <button type="button" data-pip-size title="Cycle size (S/M/L)">M</button>
+            <button type="button" data-pip-mirror title="Flip camera horizontally">⇄</button>
+            <button type="button" data-pip-close title="Turn off camera">×</button>
+          </div>
+        </div>
+
         <!-- Blackout / Pause Curtain [B] -->
         <div class="deck-blackout font-mono-arch" hidden aria-live="polite">
           <span>PAUSED // PRESS [B] OR [ESC] TO RESUME</span>
@@ -71,6 +85,8 @@ const { title, description, transitionName } = Astro.props;
         <button type="button" class="font-mono-arch" data-laser-toggle aria-pressed="false" title="Virtual laser pointer (L)">Laser [L]</button>
         <button type="button" class="font-mono-arch" data-spot-toggle aria-pressed="false" title="Cursor spotlight mask (X)">Spot [X]</button>
         <button type="button" class="font-mono-arch" data-draw-toggle aria-pressed="false" title="Multi-color chalkboard (D)">Draw [D]</button>
+        <button type="button" class="font-mono-arch" data-cam-toggle aria-pressed="false" title="Toggle draggable PiP webcam bubble (C)">Cam [C]</button>
+        <button type="button" class="font-mono-arch" data-spatial-toggle aria-pressed="false" title="Spatial Blueprint Canvas mode (M)">Canvas [M]</button>
         <button type="button" class="font-mono-arch" data-handout-toggle aria-pressed="false" title="Vertical scroll handout reader (V)">Handout [V]</button>
         <button type="button" class="font-mono-arch" data-notes-toggle aria-pressed="false" title="Speaker notes & timer (S)">Notes [S]</button>
         <button type="button" class="font-mono-arch" data-presenter-pop title="Open synced Presenter Console window (W)">Console [W]</button>
@@ -82,7 +98,7 @@ const { title, description, transitionName } = Astro.props;
     </nav>
 
     <p class="deck-shortcuts font-mono-arch" hidden aria-hidden="true">
-      KEYS // ← → STEP &amp; FRAGMENTS · F PRESENT · W CONSOLE · L LASER · X SPOTLIGHT · D DRAW (1-3 INK, Z UNDO) · B BLACKOUT · V HANDOUT · G GRID · S NOTES
+      KEYS // ← → MAIN · ↑ ↓ DEEP DIVE · C CAM PIP · M CANVAS · F PRESENT · W CONSOLE · L LASER · X SPOT · D DRAW · B BLACKOUT · V HANDOUT
     </p>
   </slide-viewer>
 </BaseLayout>
@@ -101,6 +117,7 @@ const { title, description, transitionName } = Astro.props;
     private clockInterval?: number;
     private laserRaf?: number;
     private channel?: BroadcastChannel;
+    private camStream?: MediaStream;
 
     connectedCallback() {
       const slides = [...this.querySelectorAll<HTMLElement>('.deck-slide')];
@@ -130,6 +147,15 @@ const { title, description, transitionName } = Astro.props;
       const undoDrawBtn = this.querySelector<HTMLButtonElement>('[data-draw-undo]')!;
       const clearDrawBtn = this.querySelector<HTMLButtonElement>('[data-draw-clear]')!;
       const inkBtns = [...this.querySelectorAll<HTMLButtonElement>('[data-ink]')];
+      const camBtn = this.querySelector<HTMLButtonElement>('[data-cam-toggle]')!;
+      const pipWrap = this.querySelector<HTMLElement>('[data-pip-wrap]')!;
+      const pipVideo = this.querySelector<HTMLVideoElement>('[data-pip-video]')!;
+      const pipShapeBtn = this.querySelector<HTMLButtonElement>('[data-pip-shape]')!;
+      const pipSizeBtn = this.querySelector<HTMLButtonElement>('[data-pip-size]')!;
+      const pipMirrorBtn = this.querySelector<HTMLButtonElement>('[data-pip-mirror]')!;
+      const pipCloseBtn = this.querySelector<HTMLButtonElement>('[data-pip-close]')!;
+      const spatialBtn = this.querySelector<HTMLButtonElement>('[data-spatial-toggle]')!;
+      const branchPill = this.querySelector<HTMLButtonElement>('[data-branch-pill]')!;
       const handoutBtn = this.querySelector<HTMLButtonElement>('[data-handout-toggle]')!;
       const notesBtn = this.querySelector<HTMLButtonElement>('[data-notes-toggle]')!;
       const presenterPopBtn = this.querySelector<HTMLButtonElement>('[data-presenter-pop]')!;
@@ -155,10 +181,39 @@ const { title, description, transitionName } = Astro.props;
       const deckKey = 'atelier-deck:' + location.pathname.replace(/\/+$/, '');
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+      // 2D Branching structure (strictly opt-in via <span data-branch-slide>)
+      const isBranchSlide = slides.map((s) => Boolean(s.querySelector('[data-branch-slide]')));
+      const mainIndices = slides.map((_, i) => i).filter((i) => !isBranchSlide[i]);
+      const branchParent = new Map<number, number>();
+      const branchChildren = new Map<number, number[]>();
+      let lastMain = 0;
+      slides.forEach((_, i) => {
+        if (!isBranchSlide[i]) lastMain = i;
+        else {
+          branchParent.set(i, lastMain);
+          const arr = branchChildren.get(lastMain) ?? [];
+          arr.push(i);
+          branchChildren.set(lastMain, arr);
+        }
+      });
+
+      // Spatial 2D Blueprint coordinates (main slides along X, branch slides stacked along +Y)
+      const spatialCoords = slides.map((_, i) => {
+        if (!isBranchSlide[i]) {
+          const col = mainIndices.indexOf(i);
+          return { x: col * 1120, y: (col % 2) * 160 };
+        }
+        const parent = branchParent.get(i) ?? 0;
+        const col = mainIndices.indexOf(parent);
+        const sub = (branchChildren.get(parent) ?? []).indexOf(i) + 1;
+        return { x: col * 1120, y: (col % 2) * 160 + sub * 720 };
+      });
+
       let current = 0;
       let currentStep = 0;
       let overview = false;
       let handout = false;
+      let spatial = false;
       let notesOpen = isPresenterConsole;
       let presenting = false;
       let drawingMode = false;
@@ -167,27 +222,47 @@ const { title, description, transitionName } = Astro.props;
       let blackout = false;
       let zoomed = false;
 
-      // ===== DUAL-WINDOW SYNC VIA BROADCASTCHANNEL =====
+      // ===== DUAL-WINDOW SYNC (BroadcastChannel + localStorage fallback + hello handshake) =====
+      const senderId = Math.random().toString(36).slice(2, 9);
+      const syncStorageKey = `${deckKey}:sync`;
+      this.channel?.close();
       try {
         this.channel = new BroadcastChannel(deckKey);
-      } catch {}
-      const broadcastState = () => {
-        try {
-          this.channel?.postMessage({ type: 'sync', slide: current, step: currentStep, blackout });
-        } catch {}
-      };
-      if (this.channel) {
-        this.channel.onmessage = (ev) => {
-          const msg = ev.data;
-          if (!msg || msg.type !== 'sync') return;
-          if (typeof msg.blackout === 'boolean' && msg.blackout !== blackout) {
-            setBlackout(msg.blackout, false);
-          }
-          if (typeof msg.slide === 'number' && (msg.slide !== current || msg.step !== currentStep)) {
-            show(msg.slide, false, true, msg.step ?? 0, false);
-          }
-        };
+      } catch {
+        this.channel = undefined;
       }
+
+      const broadcastState = () => {
+        const payload = { type: 'sync', sender: senderId, slide: current, step: currentStep, blackout, spatial, ts: Date.now() };
+        try { this.channel?.postMessage(payload); } catch {}
+        try { localStorage.setItem(syncStorageKey, JSON.stringify(payload)); } catch {}
+      };
+
+      const handleSyncMsg = (msg: { type?: string; sender?: string; slide?: number; step?: number; blackout?: boolean; spatial?: boolean } | null) => {
+        if (!msg || msg.sender === senderId) return;
+        if (msg.type === 'hello') {
+          if (!isPresenterConsole) broadcastState();
+          return;
+        }
+        if (msg.type !== 'sync') return;
+        if (typeof msg.blackout === 'boolean' && msg.blackout !== blackout) {
+          setBlackout(msg.blackout, false);
+        }
+        if (typeof msg.spatial === 'boolean' && msg.spatial !== spatial) {
+          setSpatial(msg.spatial, false);
+        }
+        if (typeof msg.slide === 'number' && (msg.slide !== current || (msg.step ?? 0) !== currentStep)) {
+          show(msg.slide, false, true, msg.step ?? 0, false);
+        }
+      };
+
+      if (this.channel) {
+        this.channel.onmessage = (ev) => handleSyncMsg(ev.data);
+      }
+      window.addEventListener('storage', (ev) => {
+        if (ev.key !== syncStorageKey || !ev.newValue) return;
+        try { handleSyncMsg(JSON.parse(ev.newValue)); } catch {}
+      }, { signal });
 
       if (isPresenterConsole) {
         this.classList.add('is-presenter-console');
@@ -541,9 +616,46 @@ const { title, description, transitionName } = Astro.props;
         notesBody.innerHTML = html || '<p class="notes-empty">No speaker notes for this slide.</p>';
       };
 
+      const updateSpatialCamera = () => {
+        if (!spatial) {
+          pagesWrap.style.transform = '';
+          slides.forEach((s) => { s.style.transform = ''; });
+          return;
+        }
+        const fw = frame.clientWidth || 960;
+        const fh = frame.clientHeight || 540;
+        const scale = Math.min(fw / 1060, fh / 620) * 0.86;
+        const c = spatialCoords[current] || { x: 0, y: 0 };
+        slides.forEach((s, i) => {
+          const pos = spatialCoords[i];
+          s.style.transform = `translate3d(${pos.x}px, ${pos.y}px, 0)`;
+        });
+        const tx = fw / 2 - (c.x + 480) * scale;
+        const ty = fh / 2 - (c.y + 270) * scale;
+        pagesWrap.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
+      };
+
+      const setSpatial = (active: boolean, emit = true) => {
+        spatial = active;
+        if (spatial && overview) setOverview(false);
+        if (spatial && handout) setHandout(false);
+        if (spatial && drawingMode) setDrawing(false);
+        resetZoom();
+        this.classList.toggle('is-spatial', spatial);
+        spatialBtn.setAttribute('aria-pressed', String(spatial));
+        slides.forEach((slide, i) => {
+          slide.hidden = spatial ? false : current !== i;
+          slide.classList.toggle('is-current', i === current);
+          applySteps(slide, current === i ? currentStep : 999, spatial);
+        });
+        updateSpatialCamera();
+        if (emit) broadcastState();
+      };
+
       const setOverview = (active: boolean) => {
         overview = active;
         if (overview && handout) setHandout(false);
+        if (overview && spatial) setSpatial(false);
         resetZoom();
         if (overview && drawingMode) setDrawing(false);
         this.classList.toggle('is-overview', overview);
@@ -560,6 +672,7 @@ const { title, description, transitionName } = Astro.props;
       const setHandout = (active: boolean) => {
         handout = active;
         if (handout && overview) setOverview(false);
+        if (handout && spatial) setSpatial(false);
         if (handout && drawingMode) setDrawing(false);
         if (handout && laserMode) setLaser(false);
         if (handout && spotlightMode) setSpotlight(false);
@@ -582,6 +695,7 @@ const { title, description, transitionName } = Astro.props;
         presentBtn.textContent = presenting ? 'Exit [F]' : 'Present [F]';
         document.body.style.overflow = presenting ? 'hidden' : '';
         redrawChalk();
+        if (spatial) updateSpatialCamera();
       };
 
       const setPresent = async (active: boolean) => {
@@ -606,13 +720,13 @@ const { title, description, transitionName } = Astro.props;
       const show = (index: number, updateUrl = false, shouldAnimate = true, stepIndex = 0, emitSync = true) => {
         const nextIdx = Math.max(0, Math.min(slides.length - 1, index));
         const slideChanged = nextIdx !== current;
-        const prevMorphs = slideChanged && shouldAnimate && !overview && !handout ? captureMorphRects(slides[current]) : new Map<string, DOMRect>();
+        const prevMorphs = slideChanged && shouldAnimate && !overview && !handout && !spatial ? captureMorphRects(slides[current]) : new Map<string, DOMRect>();
         current = nextIdx;
         const totalSteps = getSlideSteps(slides[current]).length;
         currentStep = Math.max(0, Math.min(totalSteps, stepIndex));
-        resetZoom();
+        if (!spatial) resetZoom();
 
-        if (!overview && !handout) {
+        if (!overview && !handout && !spatial) {
           slides.forEach((slide, i) => {
             slide.hidden = current !== i;
             slide.classList.toggle('is-current', current === i);
@@ -623,18 +737,32 @@ const { title, description, transitionName } = Astro.props;
           });
         } else {
           slides.forEach((slide, i) => slide.classList.toggle('is-current', current === i));
+          if (spatial) updateSpatialCamera();
         }
 
         if (updateUrl) history.replaceState(history.state, '', '#' + slides[current].id);
         const stepSuffix = totalSteps > 0 ? ` · Step ${currentStep}/${totalSteps}` : '';
-        count.textContent = `Slide ${current + 1} of ${slides.length}${stepSuffix}`;
-        if (isPresenterConsole) presenterStepEl.textContent = `SLIDE ${current + 1}/${slides.length}${stepSuffix.toUpperCase()}`;
+        const branchSuffix = isBranchSlide[current] ? ' · DEEP DIVE' : '';
+        count.textContent = `Slide ${current + 1} of ${slides.length}${stepSuffix}${branchSuffix}`;
+        if (isPresenterConsole) presenterStepEl.textContent = `SLIDE ${current + 1}/${slides.length}${stepSuffix.toUpperCase()}${branchSuffix}`;
         rulerFill.style.width = `${((current + 1) / slides.length) * 100}%`;
         pips.forEach((pip, i) => pip.setAttribute('aria-current', i === current ? 'true' : 'false'));
         previous.disabled = current === 0 && currentStep === 0;
         next.disabled = current === slides.length - 1 && currentStep >= totalSteps;
 
-        // Restore any saved drawings for this slide
+        const children = branchChildren.get(current);
+        if (!overview && !handout && children?.length) {
+          branchPill.hidden = false;
+          branchPill.textContent = '↓ Deep Dive [↓]';
+          branchPill.dataset.dir = 'down';
+        } else if (!overview && !handout && isBranchSlide[current]) {
+          branchPill.hidden = false;
+          branchPill.textContent = '↑ Main Track [↑]';
+          branchPill.dataset.dir = 'up';
+        } else {
+          branchPill.hidden = true;
+        }
+
         const hasSavedStrokes = (slideStrokes.get(current)?.length ?? 0) > 0;
         chalkCanvas.hidden = !drawingMode && !hasSavedStrokes;
         chalkCanvas.style.pointerEvents = drawingMode ? 'auto' : 'none';
@@ -642,8 +770,9 @@ const { title, description, transitionName } = Astro.props;
 
         renderNotes();
         updateNextPreview();
-        if (slideChanged && shouldAnimate) animateSlideIn(slides[current], prevMorphs);
+        if (slideChanged && shouldAnimate && !spatial) animateSlideIn(slides[current], prevMorphs);
         if (emitSync) broadcastState();
+        this.dispatchEvent(new CustomEvent('slideviewer:change', { detail: { index: current, step: currentStep, slideEl: slides[current] } }));
       };
 
       const stepForward = () => {
@@ -652,8 +781,12 @@ const { title, description, transitionName } = Astro.props;
         const totalSteps = getSlideSteps(slides[current]).length;
         if (currentStep < totalSteps) {
           show(current, false, false, currentStep + 1);
-        } else if (current < slides.length - 1) {
-          show(current + 1, true, true, 0);
+          return;
+        }
+        const anchor = isBranchSlide[current] ? (branchParent.get(current) ?? current) : current;
+        const pos = mainIndices.indexOf(anchor);
+        if (pos >= 0 && pos < mainIndices.length - 1) {
+          show(mainIndices[pos + 1], true, true, 0);
         }
       };
 
@@ -661,31 +794,166 @@ const { title, description, transitionName } = Astro.props;
         if (overview) { setOverview(false); return; }
         if (currentStep > 0) {
           show(current, false, false, currentStep - 1);
-        } else if (current > 0) {
-          const prevTotal = getSlideSteps(slides[current - 1]).length;
-          show(current - 1, true, true, prevTotal);
+          return;
         }
+        const anchor = isBranchSlide[current] ? (branchParent.get(current) ?? current) : current;
+        const pos = mainIndices.indexOf(anchor);
+        if (pos > 0) {
+          const prevIdx = mainIndices[pos - 1];
+          show(prevIdx, true, true, getSlideSteps(slides[prevIdx]).length);
+        }
+      };
+
+      const stepDownBranch = () => {
+        const kids = branchChildren.get(current);
+        if (kids?.length) { show(kids[0], true, true, 0); return; }
+        if (isBranchSlide[current]) {
+          const parent = branchParent.get(current)!;
+          const sibs = branchChildren.get(parent) ?? [];
+          const idx = sibs.indexOf(current);
+          if (idx >= 0 && idx < sibs.length - 1) show(sibs[idx + 1], true, true, 0);
+        }
+      };
+
+      const stepUpBranch = () => {
+        if (!isBranchSlide[current]) return;
+        const parent = branchParent.get(current)!;
+        const sibs = branchChildren.get(parent) ?? [];
+        const idx = sibs.indexOf(current);
+        if (idx > 0) show(sibs[idx - 1], true, true, 0);
+        else show(parent, true, true, 0);
       };
 
       const openPresenterConsole = () => {
         const u = new URL(location.href);
         u.searchParams.set('presenter', '1');
-        window.open(u.toString(), 'atelier-presenter-console', 'width=1160,height=760,menubar=no,toolbar=no');
+        u.searchParams.set('slide', String(current));
+        u.searchParams.set('step', String(currentStep));
+        u.hash = '';
+        const win = window.open(u.toString(), 'atelier-presenter-console', 'width=1160,height=760,menubar=no,toolbar=no');
+        win?.focus();
+        broadcastState();
       };
 
       const showFromHash = (shouldAnimate = false) => {
+        const qpSlide = params.get('slide');
+        const qpStep = Number(params.get('step') || 0);
+        if (qpSlide !== null && !Number.isNaN(Number(qpSlide))) {
+          show(Number(qpSlide), false, shouldAnimate, Number.isFinite(qpStep) ? qpStep : 0, false);
+          return;
+        }
         const target = document.getElementById(location.hash.slice(1));
         const idx = slides.findIndex(slide => slide === target || slide.contains(target));
         show(idx >= 0 ? idx : 0, false, shouldAnimate, 0, false);
       };
+
+      this.addEventListener('click', (e) => {
+        if (!(e.target instanceof Element)) return;
+        if (e.target.closest('[data-branch-down]')) { stepDownBranch(); return; }
+        if (e.target.closest('[data-branch-up]')) { stepUpBranch(); return; }
+        const jumpBtn = e.target.closest<HTMLElement>('[data-jump]');
+        if (jumpBtn?.dataset.jump) {
+          const targetEl = document.getElementById(jumpBtn.dataset.jump);
+          const idx = slides.findIndex((s) => s === targetEl || s.id === jumpBtn.dataset.jump);
+          if (idx >= 0) show(idx, true, true, 0);
+        }
+      }, { signal });
+
+      branchPill.addEventListener('click', () => {
+        if (branchPill.dataset.dir === 'down') stepDownBranch();
+        else stepUpBranch();
+      }, { signal });
+
+      // ===== DRAGGABLE PIP WEBCAM BUBBLE [C] =====
+      const stopCam = () => {
+        this.camStream?.getTracks().forEach((t) => t.stop());
+        this.camStream = undefined;
+        pipVideo.srcObject = null;
+        pipWrap.hidden = true;
+        camBtn.setAttribute('aria-pressed', 'false');
+        camBtn.textContent = 'Cam [C]';
+      };
+
+      const toggleCam = async () => {
+        if (this.camStream) {
+          stopCam();
+          return;
+        }
+        if (!navigator.mediaDevices?.getUserMedia) {
+          camBtn.textContent = 'No Cam API';
+          return;
+        }
+        try {
+          const stream = await navigator.mediaDevices.getUserMedia({
+            video: { width: { ideal: 640 }, height: { ideal: 640 }, facingMode: 'user' },
+            audio: false,
+          });
+          if (signal.aborted) { stream.getTracks().forEach((t) => t.stop()); return; }
+          this.camStream = stream;
+          pipVideo.srcObject = stream;
+          pipWrap.hidden = false;
+          camBtn.setAttribute('aria-pressed', 'true');
+          camBtn.textContent = 'Cam On [C]';
+        } catch {
+          camBtn.textContent = 'Cam Denied';
+          setTimeout(() => { if (!this.camStream) camBtn.textContent = 'Cam [C]'; }, 2200);
+        }
+      };
+
+      camBtn.addEventListener('click', () => void toggleCam(), { signal });
+      pipCloseBtn.addEventListener('click', stopCam, { signal });
+      pipShapeBtn.addEventListener('click', () => {
+        const isCircle = pipWrap.classList.toggle('is-circle');
+        pipShapeBtn.textContent = isCircle ? '◯' : '▢';
+      }, { signal });
+      const PIP_SIZES = ['sm', 'md', 'lg'] as const;
+      pipSizeBtn.addEventListener('click', () => {
+        const cur = (pipWrap.dataset.size || 'md') as (typeof PIP_SIZES)[number];
+        const nxt = PIP_SIZES[(PIP_SIZES.indexOf(cur) + 1) % PIP_SIZES.length];
+        pipWrap.dataset.size = nxt;
+        pipSizeBtn.textContent = nxt.toUpperCase();
+      }, { signal });
+      pipMirrorBtn.addEventListener('click', () => {
+        pipWrap.classList.toggle('is-mirrored');
+      }, { signal });
+
+      // Drag PiP bubble anywhere inside .deck-frame
+      let pipDragging = false;
+      let pipOffX = 0;
+      let pipOffY = 0;
+      pipWrap.addEventListener('pointerdown', (e) => {
+        if (e.target instanceof Element && e.target.closest('button')) return;
+        pipDragging = true;
+        const rect = pipWrap.getBoundingClientRect();
+        pipOffX = e.clientX - rect.left;
+        pipOffY = e.clientY - rect.top;
+        pipWrap.setPointerCapture(e.pointerId);
+      }, { signal });
+      pipWrap.addEventListener('pointermove', (e) => {
+        if (!pipDragging) return;
+        const fRect = frame.getBoundingClientRect();
+        const w = pipWrap.offsetWidth;
+        const h = pipWrap.offsetHeight;
+        const x = Math.max(10, Math.min(fRect.width - w - 10, e.clientX - fRect.left - pipOffX));
+        const y = Math.max(10, Math.min(fRect.height - h - 10, e.clientY - fRect.top - pipOffY));
+        pipWrap.style.left = `${x}px`;
+        pipWrap.style.top = `${y}px`;
+        pipWrap.style.right = 'auto';
+        pipWrap.style.bottom = 'auto';
+      }, { signal });
+      pipWrap.addEventListener('pointerup', () => { pipDragging = false; }, { signal });
+
+
 
       previous.addEventListener('click', stepBackward, { signal });
       next.addEventListener('click', stepForward, { signal });
       notesBtn.addEventListener('click', () => { notesOpen = !notesOpen; renderNotes(); }, { signal });
       overviewBtn.addEventListener('click', () => setOverview(!overview), { signal });
       handoutBtn.addEventListener('click', () => setHandout(!handout), { signal });
+      spatialBtn.addEventListener('click', () => setSpatial(!spatial), { signal });
       presentBtn.addEventListener('click', () => void setPresent(!presenting), { signal });
       presenterPopBtn.addEventListener('click', openPresenterConsole, { signal });
+      window.addEventListener('resize', () => { if (spatial) updateSpatialCamera(); }, { signal });
       window.addEventListener('hashchange', () => showFromHash(true), { signal });
       window.addEventListener('resize', () => { if (drawingMode || (slideStrokes.get(current)?.length ?? 0) > 0) redrawChalk(); }, { signal });
 
@@ -717,12 +985,14 @@ const { title, description, transitionName } = Astro.props;
         const k = event.key.toLowerCase();
         if (k === 'g') { event.preventDefault(); setOverview(!overview); return; }
         if (k === 'v') { event.preventDefault(); setHandout(!handout); return; }
+        if (k === 'm') { event.preventDefault(); setSpatial(!spatial); return; }
         if (k === 's') { event.preventDefault(); notesOpen = !notesOpen; renderNotes(); return; }
         if (k === 'f') { event.preventDefault(); void setPresent(!presenting); return; }
         if (k === 'w') { event.preventDefault(); openPresenterConsole(); return; }
         if (k === 'l') { event.preventDefault(); setLaser(!laserMode); return; }
         if (k === 'x') { event.preventDefault(); setSpotlight(!spotlightMode); return; }
         if (k === 'd') { event.preventDefault(); setDrawing(!drawingMode); return; }
+        if (k === 'c' && !drawingMode) { event.preventDefault(); void toggleCam(); return; }
         if (k === 'b' || event.key === '.') { event.preventDefault(); setBlackout(!blackout); return; }
         if (drawingMode) {
           if (k === '1') { setInk('red'); return; }
@@ -737,6 +1007,7 @@ const { title, description, transitionName } = Astro.props;
           if (drawingMode) { event.preventDefault(); setDrawing(false); return; }
           if (laserMode) { event.preventDefault(); setLaser(false); return; }
           if (spotlightMode) { event.preventDefault(); setSpotlight(false); return; }
+          if (spatial) { event.preventDefault(); setSpatial(false); return; }
           if (overview) { event.preventDefault(); setOverview(false); return; }
           if (handout) { event.preventDefault(); setHandout(false); return; }
           if (presenting) { event.preventDefault(); void setPresent(false); return; }
@@ -747,10 +1018,21 @@ const { title, description, transitionName } = Astro.props;
         } else if (event.key === 'ArrowLeft') {
           event.preventDefault();
           stepBackward();
+        } else if (event.key === 'ArrowDown' && !overview && !handout) {
+          if (branchChildren.get(current)?.length || isBranchSlide[current]) {
+            event.preventDefault();
+            stepDownBranch();
+          }
+        } else if (event.key === 'ArrowUp' && !overview && !handout && isBranchSlide[current]) {
+          event.preventDefault();
+          stepUpBranch();
         }
       }, { signal });
 
       showFromHash(true);
+      if (isPresenterConsole) {
+        try { this.channel?.postMessage({ type: 'hello', sender: senderId }); } catch {}
+      }
       ruler.hidden = false;
       controls.hidden = false;
       shortcuts.hidden = false;
@@ -760,6 +1042,7 @@ const { title, description, transitionName } = Astro.props;
       window.clearInterval(this.timerInterval);
       window.clearInterval(this.clockInterval);
       cancelAnimationFrame(this.laserRaf || 0);
+      this.camStream?.getTracks().forEach((t) => t.stop());
       this.channel?.close();
       document.body.style.overflow = '';
       this.controller?.abort();
@@ -1003,6 +1286,114 @@ const { title, description, transitionName } = Astro.props;
   slide-viewer.is-overview .deck-pages :global(:is(h1, h2)) { font-size: 1.25rem; line-height: 1.1; }
   slide-viewer.is-overview .deck-pages :global(p),
   slide-viewer.is-overview .deck-pages :global(ul) { font-size: 0.78rem; line-height: 1.4; }
+
+  /* Draggable PiP Webcam Bubble [C] */
+  .pip-cam {
+    position: absolute;
+    right: 1.25rem;
+    bottom: 1.25rem;
+    z-index: 16;
+    width: 175px;
+    height: 175px;
+    border: 2.5px solid var(--ink);
+    border-radius: 10px;
+    overflow: hidden;
+    background: #111;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
+  .pip-cam:active { cursor: grabbing; }
+  .pip-cam.is-circle { border-radius: 50%; }
+  .pip-cam[data-size='sm'] { width: 125px; height: 125px; }
+  .pip-cam[data-size='md'] { width: 175px; height: 175px; }
+  .pip-cam[data-size='lg'] { width: 235px; height: 235px; }
+  .pip-video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .pip-cam.is-mirrored .pip-video { transform: scaleX(-1); }
+  .pip-tools {
+    position: absolute;
+    left: 50%;
+    bottom: 0.45rem;
+    transform: translateX(-50%);
+    display: flex;
+    gap: 0.22rem;
+    padding: 0.18rem 0.32rem;
+    background: rgba(12, 14, 18, 0.78);
+    border-radius: 999px;
+    opacity: 0;
+    transition: opacity 0.18s ease;
+  }
+  .pip-cam:hover .pip-tools,
+  .pip-cam:focus-within .pip-tools { opacity: 1; }
+  .pip-tools button {
+    color: #fff;
+    font-size: 0.62rem;
+    padding: 0.14rem 0.34rem;
+    border-radius: 999px;
+  }
+  .pip-tools button:hover { background: var(--red); }
+  .deck-actions button[data-cam-toggle] {
+    font-size: .64rem;
+    text-transform: uppercase;
+    border-color: var(--hair);
+  }
+
+  /* Branching Indicator Pill */
+  .branch-pill {
+    position: absolute;
+    bottom: 0.85rem;
+    left: 1rem;
+    z-index: 12;
+    padding: 0.3rem 0.65rem;
+    font-size: 0.64rem;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    background: var(--red);
+    color: #fff;
+    border: 1px solid var(--ink);
+  }
+
+  /* Spatial Blueprint Canvas Mode [M] */
+  slide-viewer.is-spatial .deck-frame {
+    background-image:
+      linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+      linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+    background-size: 32px 32px;
+  }
+  slide-viewer.is-spatial .deck-pages {
+    position: relative;
+    transform-origin: 0 0;
+    transition: transform 0.65s var(--ease-arch);
+  }
+  slide-viewer.is-spatial .deck-pages :global(.deck-slide) {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 960px;
+    height: 540px;
+    background: var(--bg-elev);
+    border: 2px solid var(--hair-strong);
+    border-top: 4px solid var(--blue);
+    box-shadow: 0 18px 44px rgba(0, 0, 0, 0.14);
+    opacity: 0.45;
+    transition: opacity 0.45s ease, border-color 0.3s ease;
+  }
+  slide-viewer.is-spatial .deck-pages :global(.deck-slide.is-current) {
+    opacity: 1;
+    border-color: var(--red);
+    border-top-color: var(--red);
+  }
+  .deck-actions button[data-spatial-toggle] {
+    font-size: .64rem;
+    text-transform: uppercase;
+    border-color: var(--hair);
+  }
 
   /* Handout / Scroll-Article Mode [V] */
   slide-viewer.is-handout .deck-frame { aspect-ratio: auto; height: auto; max-height: none; background: transparent; border: 0; overflow: visible; }

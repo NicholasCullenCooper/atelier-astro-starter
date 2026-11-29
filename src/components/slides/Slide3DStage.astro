@@ -1,0 +1,228 @@
+---
+// Persistent Three.js Architectural Stage that lives across consecutive slides
+// Controlled via <span data-stage-cam="overview|plinth|core|glazing|explode|solar" data-stage-explode="0..1" hidden></span>
+---
+<slide-3d-stage class="s3d-stage" aria-hidden="true">
+  <canvas class="s3d-canvas"></canvas>
+  <div class="s3d-badge font-mono-arch" data-s3d-label>3D STAGE // OVERVIEW</div>
+</slide-3d-stage>
+
+<script>
+  const CAM_PRESETS: Record<string, { th: number; ph: number; r: number; explode: number; label: string }> = {
+    overview: { th: 0.58, ph: 1.0, r: 10.6, explode: 0, label: '3D STAGE // OVERVIEW' },
+    plinth: { th: 0.72, ph: 1.18, r: 9.8, explode: 0, label: '3D STAGE // FOUNDATION PLINTH' },
+    core: { th: -0.55, ph: 1.02, r: 8.4, explode: 0.12, label: '3D STAGE // SHEAR CORE' },
+    glazing: { th: 0.3, ph: 1.04, r: 8.2, explode: 0.28, label: '3D STAGE // CURTAIN WALL' },
+    explode: { th: 0.82, ph: 0.9, r: 11.4, explode: 1.0, label: '3D STAGE // EXPLODED SECTION' },
+    solar: { th: 0.42, ph: 0.84, r: 9.4, explode: 0.35, label: '3D STAGE // SOLAR LOUVERS' },
+  };
+
+  class Slide3DStage extends HTMLElement {
+    private controller?: AbortController;
+    private rafId: number | null = null;
+
+    connectedCallback() {
+      this.controller?.abort();
+      const controller = new AbortController();
+      this.controller = controller;
+      void this.boot(controller.signal);
+    }
+
+    disconnectedCallback() {
+      if (this.rafId !== null) cancelAnimationFrame(this.rafId);
+      this.controller?.abort();
+    }
+
+    private async boot(signal: AbortSignal) {
+      const canvas = this.querySelector<HTMLCanvasElement>('.s3d-canvas');
+      const labelEl = this.querySelector<HTMLElement>('[data-s3d-label]');
+      if (!canvas) return;
+
+      // Move stage into .deck-frame so it stays persistently pinned behind all slides!
+      const frame = this.closest('slide-viewer')?.querySelector('.deck-frame');
+      if (frame && this.parentElement !== frame) {
+        frame.prepend(this);
+      }
+
+      let THREE: typeof import('three');
+      try {
+        THREE = await import('three');
+      } catch {
+        return;
+      }
+      if (signal.aborted) return;
+
+      let renderer: import('three').WebGLRenderer;
+      try {
+        renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+      } catch {
+        return;
+      }
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
+
+      const hemi = new THREE.HemisphereLight(0xffffff, 0xc8c2b6, 1.0);
+      const sun = new THREE.DirectionalLight(0xfffaf0, 1.4);
+      sun.position.set(10, 14, 9);
+      scene.add(hemi, sun);
+
+      const root = new THREE.Group();
+      root.position.set(2.1, -0.35, 0);
+      scene.add(root);
+
+      const edgeMat = new THREE.LineBasicMaterial({ color: 0x14171c, transparent: true, opacity: 0.65 });
+      const guideMat = new THREE.LineDashedMaterial({ color: 0xd63324, dashSize: 0.16, gapSize: 0.1, transparent: true, opacity: 0 });
+
+      const makePart = (geo: import('three').BufferGeometry, hex: number, opacity = 0.88) => {
+        const mat = new THREE.MeshStandardMaterial({
+          color: hex,
+          roughness: opacity < 0.7 ? 0.15 : 0.82,
+          transparent: true,
+          opacity,
+          polygonOffset: true,
+          polygonOffsetFactor: 1,
+        });
+        const m = new THREE.Mesh(geo, mat);
+        m.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 18), edgeMat));
+        return m;
+      };
+
+      const plinthGrp = new THREE.Group();
+      plinthGrp.add(makePart(new THREE.BoxGeometry(4.6, 0.4, 3.0), 0xe2ddd0));
+      plinthGrp.position.y = 0.2;
+      root.add(plinthGrp);
+
+      const coreGrp = new THREE.Group();
+      coreGrp.add(makePart(new THREE.BoxGeometry(0.82, 2.2, 1.1), 0xd63324));
+      coreGrp.position.set(-1.3, 1.5, -0.3);
+      root.add(coreGrp);
+
+      const glazingGrp = new THREE.Group();
+      glazingGrp.add(makePart(new THREE.BoxGeometry(3.1, 1.5, 2.2), 0x89b8e8, 0.34));
+      glazingGrp.position.set(0.32, 1.18, 0);
+      root.add(glazingGrp);
+
+      const roofGrp = new THREE.Group();
+      roofGrp.add(makePart(new THREE.BoxGeometry(5.4, 0.22, 3.4), 0xf4f2ec));
+      roofGrp.position.set(0.4, 2.08, 0);
+      root.add(roofGrp);
+
+      const solarGrp = new THREE.Group();
+      for (let i = -1.5; i <= 1.7; i += 0.8) {
+        const panel = makePart(new THREE.BoxGeometry(0.65, 0.08, 2.45), 0x1648c4);
+        panel.position.set(i, 0.24, 0);
+        panel.rotation.z = -0.26;
+        solarGrp.add(panel);
+      }
+      solarGrp.position.set(0.32, 2.3, 0);
+      root.add(solarGrp);
+
+      for (const [gx, gz] of [[-1.6, -1.1], [2.1, 1.1]]) {
+        const gGeo = new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(gx, 0.4, gz),
+          new THREE.Vector3(gx, 4.3, gz),
+        ]);
+        const line = new THREE.Line(gGeo, guideMat);
+        line.computeLineDistances();
+        root.add(line);
+      }
+
+      let target = { ...CAM_PRESETS.overview };
+      let curTh = target.th;
+      let curPh = target.ph;
+      let curR = target.r;
+      let curEx = target.explode;
+
+      const onSlideChange = (e: Event) => {
+        const slideEl = (e as CustomEvent<{ slideEl?: HTMLElement }>).detail?.slideEl;
+        const marker = slideEl?.querySelector<HTMLElement>('[data-stage-cam]');
+        const camKey = marker?.dataset.stageCam || 'overview';
+        const preset = CAM_PRESETS[camKey] || CAM_PRESETS.overview;
+        const customExplode = marker?.dataset.stageExplode !== undefined ? Number(marker.dataset.stageExplode) : preset.explode;
+        target = { ...preset, explode: Number.isFinite(customExplode) ? customExplode : preset.explode };
+        this.style.opacity = marker?.dataset.stageHide === 'true' ? '0.08' : '0.92';
+        if (labelEl) labelEl.textContent = target.label;
+      };
+
+      const viewer = this.closest('slide-viewer');
+      viewer?.addEventListener('slideviewer:change', onSlideChange, { signal });
+
+      const resize = () => {
+        const w = this.clientWidth || 800;
+        const h = this.clientHeight || 450;
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h, false);
+      };
+      window.addEventListener('resize', resize, { signal });
+      resize();
+
+      const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      let drift = 0;
+
+      const tick = () => {
+        if (signal.aborted) return;
+        const ease = reduced ? 1 : 0.065;
+        if (!reduced) drift += 0.0012;
+
+        curTh += (target.th + Math.sin(drift) * 0.08 - curTh) * ease;
+        curPh += (target.ph - curPh) * ease;
+        curR += (target.r - curR) * ease;
+        curEx += (target.explode - curEx) * ease;
+
+        glazingGrp.position.y = 1.18 + curEx * 0.45;
+        roofGrp.position.y = 2.08 + curEx * 1.15;
+        solarGrp.position.y = 2.3 + curEx * 1.95;
+        guideMat.opacity = curEx * 0.82;
+
+        const lookY = 1.1 + curEx * 0.5;
+        camera.position.set(
+          curR * Math.sin(curPh) * Math.sin(curTh),
+          lookY + curR * Math.cos(curPh),
+          curR * Math.sin(curPh) * Math.cos(curTh)
+        );
+        camera.lookAt(0.7, lookY, 0);
+
+        renderer.render(scene, camera);
+        this.rafId = requestAnimationFrame(tick);
+      };
+      this.rafId = requestAnimationFrame(tick);
+    }
+  }
+
+  if (!customElements.get('slide-3d-stage')) {
+    customElements.define('slide-3d-stage', Slide3DStage);
+  }
+</script>
+
+<style>
+  .s3d-stage {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    opacity: 0.92;
+    transition: opacity 0.4s ease;
+  }
+  .s3d-canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .s3d-badge {
+    position: absolute;
+    bottom: 0.75rem;
+    right: 1rem;
+    font-size: 0.62rem;
+    color: var(--blue);
+    letter-spacing: 0.06em;
+    opacity: 0.8;
+  }
+  :global(slide-viewer.is-overview) .s3d-stage,
+  :global(slide-viewer.is-handout) .s3d-stage,
+  :global(slide-viewer.is-spatial) .s3d-stage {
+    display: none;
+  }
+</style>

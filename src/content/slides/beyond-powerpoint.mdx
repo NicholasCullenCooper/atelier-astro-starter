@@ -1,0 +1,126 @@
+---
+title: "Beyond PowerPoint: 3D Stages, Spatial Canvases & Branching Talks"
+description: "A live demonstration of persistent Three.js slide stages, BroadcastChannel-synced interactive widgets, Spatial Blueprint Canvas mode [M], and 2D vertical deep-dive branches [↓]."
+date: 2026-11-29
+slideCount: 7
+---
+import Slide3DStage from '../../components/slides/Slide3DStage.astro';
+import SlideSplit from '../../components/slides/SlideSplit.astro';
+import ReactiveProseLab from '../../components/ReactiveProseLab.tsx';
+import CompareSlider from '../../components/CompareSlider.tsx';
+
+<Slide3DStage />
+<span data-stage-cam="overview" hidden></span>
+
+<div class="font-mono-arch" style="font-size:0.72rem;color:var(--red);letter-spacing:0.08em;">DECK 03 // BEYOND POWERPOINT</div>
+
+# Living Slides on a Spatial Web
+
+One persistent **3D stage**, **live synced widgets**, a **Spatial Blueprint Canvas (`[M]`)**, and **non-linear `↓` deep-dive branches**.
+
+<aside data-notes>
+Press <strong>→</strong> to glide through the main story while watching the 3D pavilion on the right smoothly orbit and dissect itself. Press <strong>M</strong> at any time to zoom out into the Spatial Blueprint Canvas!
+</aside>
+
+---
+
+<span data-stage-cam="core" hidden></span>
+
+<div class="font-mono-arch" style="font-size:0.72rem;color:var(--blue);letter-spacing:0.08em;">01 // PERSISTENT 3D + BRANCHING</div>
+
+## Structural Spine & Optional Detours
+
+Watch the **vermilion shear core** swing into focus without reloading the 3D scene.
+
+Need to adapt for a technical Q&amp;A? Press **`↓`** (or click below) to drop into a vertical deep-dive—or press **`→`** to stay on the executive track.
+
+<div style="display:flex;gap:0.6rem;flex-wrap:wrap;margin-top:0.5rem;">
+  <button type="button" data-branch-down class="font-mono-arch" style="border:1.5px solid var(--red);background:var(--red);color:#fff;padding:0.4rem 0.78rem;font-size:0.7rem;text-transform:uppercase;">↓ Drop into Deep Dive</button>
+  <button type="button" data-jump="slide-4" class="font-mono-arch" style="border:1.5px solid var(--hair-strong);background:var(--bg);color:var(--ink);padding:0.4rem 0.78rem;font-size:0.7rem;text-transform:uppercase;">Skip to Live Tangle →</button>
+</div>
+
+<aside data-notes>
+This slide has a vertical deep-dive branch attached underneath it. Pressing <strong>→</strong> skips the detour automatically; pressing <strong>↓</strong> drops straight into the engineering breakdown.
+</aside>
+
+---
+
+<span data-branch-slide hidden></span>
+<span data-stage-cam="explode" data-stage-explode="1" hidden></span>
+
+<div class="font-mono-arch" style="font-size:0.72rem;color:var(--red);letter-spacing:0.08em;">01.1 // VERTICAL DEEP DIVE (PRESS ↑ TO RETURN)</div>
+
+## Exploded Axonometric Section
+
+Because this slide is marked `data-branch-slide`, normal horizontal pacing skips right over it—while pressing **`↓`** reveals the exploded 3D roof slab, glazing, and solar louver stack on demand.
+
+<div style="margin-top:0.5rem;">
+  <button type="button" data-branch-up class="font-mono-arch" style="border:1.5px solid var(--blue);background:var(--blue);color:#fff;padding:0.4rem 0.78rem;font-size:0.7rem;text-transform:uppercase;">↑ Back to Main Track</button>
+</div>
+
+<aside data-notes>
+Great for keeping appendix math, architecture diagrams, or Q&amp;A backup slides one keypress away without bloating the main deck. Press <strong>↑</strong> to climb back up.
+</aside>
+
+---
+
+<span data-stage-cam="solar" data-stage-hide="true" hidden></span>
+
+<div class="font-mono-arch" style="font-size:0.72rem;color:var(--blue);letter-spacing:0.08em;">02 // LIVE TANGLE PROSE ON STAGE</div>
+
+## Answer "What If?" Live in Q&amp;A
+
+<ReactiveProseLab client:visible syncId="beyond-solar" />
+
+<aside data-notes>
+Open the synced Presenter Console (<strong>W</strong>) and drag any underlined number—your edits mirror instantaneously onto the audience projector over BroadcastChannel!
+</aside>
+
+---
+
+<span data-stage-cam="glazing" data-stage-hide="true" hidden></span>
+
+<div class="font-mono-arch" style="font-size:0.72rem;color:var(--ochre);letter-spacing:0.08em;">03 // SYNCED VISUAL COMPARISON</div>
+
+## Live Before / After Scrubbing
+
+<CompareSlider client:visible beforeLabel="Cardstock Model" afterLabel="Cyanotype Blueprint" variant="wireframe-vs-shaded" syncId="beyond-compare" />
+
+<aside data-notes>
+Drag the comparison divider horizontally on your laptop or projector—both windows stay in lockstep via BroadcastChannel.
+</aside>
+
+---
+
+<span data-stage-cam="explode" data-stage-explode="0.65" hidden></span>
+
+<div class="font-mono-arch" style="font-size:0.72rem;color:var(--red);letter-spacing:0.08em;">04 // SPATIAL BLUEPRINT CANVAS [M]</div>
+
+## Break Out of Linear Cuts
+
+Press **`M`** (or click **Canvas [M]** below) to step onto a **2D architectural blueprint plane** where slides sit in spatial coordinates—gliding and zooming smoothly across the sheet instead of flat cuts.
+
+<aside data-notes>
+Try pressing <strong>M</strong> right now and stepping forward/backward with the arrow keys to watch the camera pan and glide across the spatial canvas.
+</aside>
+
+---
+
+<span data-stage-cam="overview" hidden></span>
+
+<div class="font-mono-arch" style="font-size:0.72rem;color:var(--blue);letter-spacing:0.08em;">05 // ZERO REGRESSION</div>
+
+## Every Deck Stays Opt-In
+
+<SlideSplit ratio="50/50" align="start">
+  <div slot="left">
+    <p><strong>Standard Markdown decks</strong> ship with zero 3D overhead and keep the crisp locked 16:9 stage.</p>
+  </div>
+  <div slot="right">
+    <p><strong>Flagship keynotes</strong> opt into <code>&lt;Slide3DStage /&gt;</code>, vertical <code>↓</code> branches, synced interactive islands, and Spatial Canvas mode.</p>
+  </div>
+</SlideSplit>
+
+<aside data-notes>
+Every single feature—Presenter Console, Chalkboard, Laser, Spotlight, Handout Mode, Spatial Canvas, and 3D Stages—runs 100% statically with zero backend.
+</aside>
