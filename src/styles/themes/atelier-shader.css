@@ -1,0 +1,33 @@
+/* Atelier Editorial — Minimal Studio Paper & Crisp Shader Contrast */
+:root[data-aesthetic="atelier-shader"] {
+  --bg: #F7F7F5;
+  --bg-elev: #EDEDEA;
+  --ink: #121212;
+  --ink-soft: #444442;
+  --mute: #71716D;
+  --hair: rgba(18, 18, 18, 0.14);
+  --hair-strong: rgba(18, 18, 18, 0.8);
+  --red: #D93829;
+  --blue: #1D4ED8;
+  --ochre: #C98A17;
+  --grid-line: rgba(29, 78, 216, 0.14);
+  --ui-radius: 6px;
+  --nav-active-bg: var(--ink);
+  --nav-active-fg: var(--bg);
+}
+
+:root[data-aesthetic="atelier-shader"][data-sky="night"],
+:root[data-aesthetic="atelier-shader"][data-theme="slate"] {
+  --bg: #111214;
+  --bg-elev: #1A1C20;
+  --ink: #F3F3F1;
+  --ink-soft: #C2C4C8;
+  --mute: #868A92;
+  --hair: rgba(243, 243, 241, 0.14);
+  --hair-strong: rgba(243, 243, 241, 0.72);
+  --red: #F25C4D;
+  --blue: #60A5FA;
+  --ochre: #F5BF42;
+  --grid-line: rgba(96, 165, 250, 0.16);
+  color-scheme: dark;
+}

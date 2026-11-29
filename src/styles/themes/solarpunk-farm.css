@@ -1,0 +1,55 @@
+/* Solarpunk Farm Sanctuary — Sunlit Limestone, Terracotta, Verdigris & Firefly Night */
+:root[data-aesthetic="solarpunk-farm"] {
+  --bg: #F6F2E7;
+  --bg-elev: #ECE5D4;
+  --ink: #17281F;
+  --ink-soft: #3D5246;
+  --mute: #64756A;
+  --hair: rgba(23, 40, 31, 0.16);
+  --hair-strong: rgba(23, 40, 31, 0.72);
+  --red: #C45D3E;
+  --blue: #28745B;
+  --ochre: #D18E1F;
+  --grid-line: rgba(40, 116, 91, 0.15);
+  --ui-radius: 999px;
+  --nav-active-bg: var(--blue);
+  --nav-active-fg: #F6F2E7;
+}
+
+:root[data-aesthetic="solarpunk-farm"][data-sky="dawn"] {
+  --bg: #F9F0E6;
+  --bg-elev: #EFE2D2;
+  --ink: #22261F;
+  --ink-soft: #4B5245;
+  --mute: #7A7367;
+  --red: #CC6345;
+  --blue: #2F7D63;
+  --ochre: #D99626;
+}
+
+:root[data-aesthetic="solarpunk-farm"][data-sky="golden"] {
+  --bg: #F5EBD9;
+  --bg-elev: #EBDAC0;
+  --ink: #232018;
+  --ink-soft: #524837;
+  --mute: #7A6D57;
+  --red: #B84C2E;
+  --blue: #2A6E56;
+  --ochre: #C98216;
+}
+
+:root[data-aesthetic="solarpunk-farm"][data-sky="night"],
+:root[data-aesthetic="solarpunk-farm"][data-theme="slate"] {
+  --bg: #101B16;
+  --bg-elev: #172720;
+  --ink: #F2ECE0;
+  --ink-soft: #C2CEBF;
+  --mute: #889B8F;
+  --hair: rgba(242, 236, 224, 0.16);
+  --hair-strong: rgba(242, 236, 224, 0.72);
+  --red: #E47A58;
+  --blue: #4DB692;
+  --ochre: #F2B94B;
+  --grid-line: rgba(77, 182, 146, 0.16);
+  color-scheme: dark;
+}

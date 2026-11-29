@@ -3,6 +3,7 @@ import { ClientRouter } from 'astro:transitions';
 import SiteSearch from '../components/SiteSearch.astro';
 import LinkPreview from '../components/LinkPreview.astro';
 import { sections, sitePath } from '../lib/site';
+import { siteConfig } from '../config/site';
 import '../styles/global.css';
 
 interface Props {
@@ -10,7 +11,8 @@ interface Props {
   description?: string;
   itemTitle?: string;
 }
-const { title, description = 'A sunlit digital homestead — essays, slide talks, cozy games, and field notes.', itemTitle } = Astro.props;
+const { preset } = siteConfig;
+const { title, description = preset.description, itemTitle } = Astro.props;
 const path = Astro.url.pathname.replace(/\/index\.html$/, '/').replace(/\/?$/, '/');
 const section = sections.find(name => path.startsWith(sitePath(name.toLowerCase())));
 const sectionPlurals: Record<string, string> = {
@@ -23,7 +25,14 @@ const sectionPlurals: Record<string, string> = {
 const nav = ['Home', ...sections];
 ---
 <!doctype html>
-<html lang="en" data-sky="noon" data-theme="limestone">
+<html
+  lang="en"
+  data-aesthetic={siteConfig.theme}
+  data-sky="noon"
+  data-theme="limestone"
+  data-sky-labels={JSON.stringify(preset.skyLabels)}
+  data-hud-prefix={preset.hudPrefix}
+>
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -55,15 +64,23 @@ const nav = ['Home', ...sections];
     <div class="drafting-crosshair-x" id="draftingCrossX" aria-hidden="true"></div>
     <div class="drafting-crosshair-y" id="draftingCrossY" aria-hidden="true"></div>
     <div class="drafting-hud" id="draftingHud" aria-hidden="true">
-      <span id="hudViewport">TERRACE // 0000 × 0000</span>
-      <span id="hudPointer">X: 000 · Y: 000</span>
-      <span>12-COL CONTOUR GRID</span>
+      <span id="hudViewport">{preset.hudPrefix} // 0000 × 0000</span>
+      <span id="hudPointer">X: 0000 · Y: 0000</span>
+      <span>{preset.hudGridLabel}</span>
     </div>
 
     <header class="site-header" transition:name="site-header">
-      <a href={sitePath()} class="brand font-display" aria-label="Sunstead home">
-        <span class="brand-sun" aria-hidden="true"></span>
-        SUNSTEAD
+      <a href={sitePath()} class="brand font-display" aria-label={`${preset.brandName} home`}>
+        {preset.brandMark === 'triad' && (
+          <span class="brand-triad" aria-hidden="true">
+            <span class="brand-sq"></span>
+            <span class="brand-ci"></span>
+            <span class="brand-tr"></span>
+          </span>
+        )}
+        {preset.brandMark === 'sun' && <span class="brand-sun" aria-hidden="true"></span>}
+        {preset.brandMark === 'square' && <span class="brand-square-mark" aria-hidden="true"></span>}
+        {preset.brandName}
       </a>
       <nav aria-label="Site navigation" class="site-nav font-mono-arch">
         {nav.map(name => (
@@ -72,9 +89,9 @@ const nav = ['Home', ...sections];
         ))}
       </nav>
       <div class="header-tools font-mono-arch">
-        <button type="button" id="searchToggle" aria-label="Search site (Command K)">Search</button>
-        <button type="button" id="gridToggle" aria-label="Show contour grid" aria-pressed="false">Contours</button>
-        <button type="button" id="skyToggle" aria-label="Cycle time of day">Noon ☀</button>
+        <button type="button" id="searchToggle" aria-label="Command palette (Command K)">⌘K</button>
+        <button type="button" id="gridToggle" aria-label={`Show ${preset.gridButtonLabel.toLowerCase()}`} aria-pressed="false">{preset.gridButtonLabel}</button>
+        <button type="button" id="skyToggle" aria-label="Cycle lighting preset">{preset.skyLabels.noon}</button>
       </div>
     </header>
     {section && itemTitle && (
@@ -89,22 +106,25 @@ const nav = ['Home', ...sections];
     <SiteSearch />
     <LinkPreview />
     <script>
-      const SKY_ORDER = ['dawn', 'noon', 'golden', 'night'] as const;
-      const SKY_LABELS: Record<string, string> = {
-        dawn: 'Dawn ◐',
-        noon: 'Noon ☀',
-        golden: 'Golden ◑',
-        night: 'Firefly ✦',
-      };
+      const SKY_ORDER = ['noon', 'dawn', 'golden', 'night'] as const;
       let hudController: AbortController | undefined;
+
+      function getSkyLabels(): Record<string, string> {
+        try {
+          return JSON.parse(document.documentElement.dataset.skyLabels || '{}');
+        } catch {
+          return { noon: 'Noon', dawn: 'Dawn', golden: 'Golden', night: 'Night' };
+        }
+      }
 
       function updateViewportHud() {
         const el = document.getElementById('hudViewport');
         if (!el) return;
+        const prefix = document.documentElement.dataset.hudPrefix || 'GRID';
         const w = window.innerWidth;
         const h = window.innerHeight;
         const bp = w >= 1024 ? 'DESKTOP' : w >= 608 ? 'TABLET' : 'MOBILE';
-        el.textContent = `TERRACE // ${w} × ${h} · ${bp}`;
+        el.textContent = `${prefix} // ${w} × ${h} · ${bp}`;
       }
 
       function syncDraftingHud() {
@@ -130,9 +150,10 @@ const nav = ['Home', ...sections];
       function syncControls() {
         const { sky = 'noon', grid } = document.documentElement.dataset;
         document.documentElement.dataset.theme = sky === 'night' ? 'slate' : 'limestone';
+        const labels = getSkyLabels();
         const skyBtn = document.getElementById('skyToggle');
         if (skyBtn) {
-          skyBtn.textContent = SKY_LABELS[sky] || 'Noon ☀';
+          skyBtn.textContent = labels[sky] || labels.noon || 'Noon';
           skyBtn.setAttribute('aria-pressed', String(sky === 'night'));
         }
         document.getElementById('gridToggle')?.setAttribute('aria-pressed', String(grid === 'true'));

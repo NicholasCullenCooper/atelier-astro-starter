@@ -1,0 +1,49 @@
+/* Bauhaus × Frank Lloyd Wright × Swiss Architectural Blueprint */
+:root[data-aesthetic="bauhaus-farm"] {
+  --bg: #F4F2EC;
+  --bg-elev: #EAE6DC;
+  --ink: #111315;
+  --ink-soft: #3B4046;
+  --mute: #676D75;
+  --hair: rgba(17, 19, 21, 0.16);
+  --hair-strong: rgba(17, 19, 21, 0.86);
+  --red: #D63324;
+  --blue: #1648C4;
+  --ochre: #DDA019;
+  --grid-line: rgba(22, 72, 196, 0.16);
+  --ui-radius: 0px;
+  --nav-active-bg: var(--ink);
+  --nav-active-fg: var(--bg);
+}
+
+:root[data-aesthetic="bauhaus-farm"][data-sky="dawn"] {
+  --bg: #F6F1E9;
+  --bg-elev: #ECE4D8;
+  --ink: #151412;
+  --ink-soft: #43403B;
+  --mute: #746E66;
+}
+
+:root[data-aesthetic="bauhaus-farm"][data-sky="golden"] {
+  --bg: #F2ECE0;
+  --bg-elev: #E6DDCC;
+  --ink: #171410;
+  --ink-soft: #494136;
+  --mute: #756B5D;
+}
+
+:root[data-aesthetic="bauhaus-farm"][data-sky="night"],
+:root[data-aesthetic="bauhaus-farm"][data-theme="slate"] {
+  --bg: #0B1B2E;
+  --bg-elev: #112640;
+  --ink: #F2F5F8;
+  --ink-soft: #BDCEE0;
+  --mute: #7E9AB8;
+  --hair: rgba(242, 245, 248, 0.16);
+  --hair-strong: rgba(242, 245, 248, 0.78);
+  --red: #F05242;
+  --blue: #5EA3FF;
+  --ochre: #F5C242;
+  --grid-line: rgba(94, 163, 255, 0.18);
+  color-scheme: dark;
+}
