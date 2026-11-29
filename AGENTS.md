@@ -1,24 +1,52 @@
 # AGENTS.md — Repository Conventions for AI Maintainers
 
-This repository is a **100% static, zero-backend** personal website deployed to GitHub Pages or GitLab Pages. Follow these rules on every change.
+This repository is a **100% static, zero-backend** personal website built with **Astro 5 + TypeScript + Tailwind CSS v4 + React islands + MDX + Three.js**, deployable to GitHub Pages or GitLab Pages. Follow these rules on every change.
 
 ## 1. Hard Architectural Constraints
-- **Zero external services:** Never add external APIs, hosted CMSs, SaaS search, analytics scripts, or server-side endpoints. Use build-time tools (`pagefind`, `@astrojs/rss`, `@astrojs/sitemap`) and browser APIs (`localStorage`, `IndexedDB`, Canvas, WebGL, Web Audio).
-- **100% permissive open-source (MIT/Apache/BSD) dependencies only:** Do not install proprietary or restricted-license animation libraries. Use **Anime.js v4** (MIT) for split-text, SVG path drawing, and scroll timelines, **Motion** (MIT) for React island spring/layout UI, and native CSS / Astro `<ClientRouter />` for baseline motion.
-- **Asset budget (< 1 GB total site):** Compress images to WebP/AVIF and keep standalone game bundles tidy.
+- **Zero external services:** Never add external APIs, hosted CMSs, Google Fonts CDNs, SaaS search, analytics scripts, or server-side endpoints. Use build-time tools (`pagefind`, static JSON endpoints, self-hosted `.woff2` fonts in `src/assets/fonts/`) and browser APIs (`localStorage`, Canvas, WebGL, Web Audio).
+- **100% permissive open-source (MIT/Apache/BSD) dependencies only:** Never install proprietary or restricted-license libraries (no GSAP). Use **Anime.js v4** (MIT), **Motion** (MIT), **Three.js** (MIT), and native CSS / Astro `<ClientRouter />`.
+- **Single-branch discipline:** Keep all themes, heroes, and features on `main` behind build-time config (`src/config/site.ts`) rather than maintaining diverging aesthetic branches.
+- **Asset budget (< 1 GB total site):** Compress raster images to WebP/AVIF, Draco/KTX2-compress any `.glb` models in `public/models/`, and keep game bundles lean.
+- **Deploy workflow stays disabled until requested:** Keep `.github/templates/deploy-pages.yml` outside `.github/workflows/` unless explicitly asked to enable GitHub Pages deployment.
 
-## 2. Three Authoring Gears
+## 2. Build-Time Theme & Hero Configuration (`src/config/site.ts`)
+All visual themes and homepage heroes live on `main` and are selected at **build time** so only one hero and one WebGL context ever mount on `/`:
+- **Themes** (modular CSS files in `src/styles/themes/`, applied via `data-aesthetic` on `<html>`):
+  - `bauhaus-farm` (`src/styles/themes/bauhaus-farm.css`) — Swiss typography-forward, Drafting Vellum, Bauhaus primary accents, sharp `0px` corners, Cyanotype Blueprint dark mode.
+  - `solarpunk-farm` (`src/styles/themes/solarpunk-farm.css`) — Sunlit Limestone, Terracotta / Verdigris / Honey Amber, pill controls, Firefly Night mode.
+  - `atelier-shader` (`src/styles/themes/atelier-shader.css`) — Minimal studio paper & crisp monochrome editorial palette.
+- **Heroes** (conditionally rendered in `src/pages/index.astro`):
+  - `bauhaus-farm` → `src/components/BauhausFarm.astro` (FLW × Bauhaus blueprint farm, `Model [M]` / `Blueprint [B]` / `Drafting [W]`, `Explode [E]`, heliodon sun study).
+  - `solarpunk-farm` → `src/components/SolarpunkHomestead.astro` (sculpted terraced valley, GLSL water, instanced wind-animated grass, local-time Sun Arc).
+  - `shader` → `src/components/ShaderHero.astro` (full-bleed GLSL fragment shader: `Topography`, `Flow Field`, `Dither`).
+  - `blueprint-house` → `src/components/BlueprintHouse.astro` (Fallingwater-inspired 3D wireframe residence).
+- **Switching:** Edit `DEFAULT_THEME` / `DEFAULT_HERO` in `src/config/site.ts`, or override via env vars:
+  - `SITE_THEME=solarpunk-farm npm run dev`
+  - `SITE_THEME=bauhaus-farm SITE_HERO=shader npm run build`
+- **Rule:** Never render multiple WebGL hero components simultaneously on `/` (even with `hidden`); always gate them at build time via `siteConfig.hero`.
+
+## 3. Three Authoring Gears
 1. **Plain Markdown (`.md`)** in `src/content/blog/` or `src/content/slides/` — ships 0 KB JS.
-2. **Interactive MDX (`.mdx`)** in `src/content/blog/` or `src/content/slides/` — import React/Canvas/Three.js components from `src/components/` with `client:visible` or `client:load`.
-3. **Full Custom Routes (`.astro`)** in `src/pages/blog/`, `src/pages/slides/`, or `src/pages/games/` — use whenever a piece needs bespoke art direction, custom grids, or non-linear presentation controls.
+2. **Interactive MDX (`.mdx`)** in `src/content/blog/` or `src/content/slides/` — import interactive islands from `src/components/` with `client:visible` or `client:load`.
+3. **Full Custom Routes (`.astro`)** in `src/pages/blog/`, `src/pages/slides/`, or `src/pages/games/` — use whenever a piece needs bespoke layout, custom grids, or standalone interaction.
 
-## 3. Route Isolation
-- Blog pages use `BaseLayout.astro` (never import slide or game stylesheets globally).
-- Presentations use `SlideLayout.astro` so viewport locking and keyboard shortcuts never leak into articles.
-- Mini-games use `GameLayout.astro` (in-repo) or live as static folders in `public/games/<slug>/`.
+## 4. Core Interactive Primitives & Data Sources
+- **Blog & Essays (`BaseLayout.astro` + `src/pages/blog/[...slug].astro`):**
+  - Scrollytelling via `src/components/ScrollyEssay.tsx` (`IntersectionObserver` sticky figure + step narrative).
+  - Gwern-style hover link previews via `src/components/LinkPreview.astro` backed by build-time `src/pages/link-previews.json.ts`.
+  - Zero-JS inline sidenotes via `src/components/Sidenote.astro`.
+  - Reusable `.glb` 3D viewer via `src/components/ModelStage.astro` (`GLTFLoader`).
+- **Presentations (`src/layouts/SlideLayout.astro`):**
+  - Locked `16:9` viewport, `---` slide splits (`src/lib/slide-sections.mjs`), FLIP Auto-Animate morphing (`data-morph`), live Chalkboard (`D`/`C`), `Alt+Click` zoom, Fullscreen (`F`), Grid Overview (`G`), Speaker Notes + Talk Timer (`S`), and animated code transitions (`src/components/MagicMoveCode.tsx`).
+- **Global Command Palette (`src/components/SiteSearch.astro`):**
+  - Triggered via `⌘K` / `Ctrl+K`; supports keyboard navigation (`↑`/`↓`/`Enter`), site actions (lighting, grid, random post, copy URL), instant static index search in dev/prod, and Pagefind full-text hits in prod builds.
+- **Mini-Games (`src/data/games.ts` + `src/layouts/GameLayout.astro`):**
+  - Register in-repo games (`Cantilever`, `Sungrid`) in `src/data/games.ts`, or drop standalone static builds in `public/games/<slug>/`.
+- **JSON-Driven Lists (`/reading` & `/resources`):**
+  - Data lives in `src/data/reading.json` and `src/data/resources.json`.
+  - Both pages provide localhost-only `+ Add` forms (`src/scripts/reading.js`, `src/scripts/resources.js`) that export updated JSON files ready to save into `src/data/`, and `/resources` binds `/` to focus its filter input.
 
-## 4. Visual System (Bauhaus × Frank Lloyd Wright × Swiss Design)
-- **Themes:** `limestone` (`#F3EFE6` paper, `#141413` ink) and `slate` (`#121312` charcoal, `#F3EFE6` ink) via `data-theme`.
-- **Accents:** Cherokee Red (`--red`), Bauhaus Cobalt (`--blue`), Ochre Brass (`--ochre`). Use structurally, never as noisy gradients.
-- **Typography:** `Space Grotesk` (oversized, tight-tracked display), `Inter` (body), `JetBrains Mono` (coordinates, indices, metadata).
-- **Grid:** Exposed 12-column modular grid with `1px` hairlines, `1.5px` structural rules, and asymmetric Prairie-style horizontal cantilevers.
+## 5. Route Isolation & Cleanup
+- Blog & index pages use `BaseLayout.astro`; slide decks use `SlideLayout.astro`; games use `GameLayout.astro`. Never leak slide/game global keyboard shortcuts into articles.
+- Because Astro `<ClientRouter />` persists across navigations, all custom elements and scripts must clean up event listeners and `requestAnimationFrame` loops via `AbortController` in `disconnectedCallback()` and guard registrations with `if (!customElements.get(...))`.
+- Always respect `prefers-reduced-motion: reduce` and use `sitePath()` (`src/lib/site.ts`) for internal links so subpath deployments (e.g. GitHub Pages project URLs) work cleanly.
