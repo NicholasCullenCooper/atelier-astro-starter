@@ -1,23 +1,342 @@
 ---
 import { getCollection, render } from 'astro:content';
+import { formatDate, sitePath } from '../../lib/site';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 
 export async function getStaticPaths() {
-  const posts = await getCollection('blog');
-  return posts.map((post) => ({ params: { slug: post.id }, props: { post } }));
+  const posts = (await getCollection('blog')).sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf());
+  return posts.map((post, idx) => ({
+    params: { slug: post.id },
+    props: {
+      post,
+      prevPost: posts[idx + 1] ?? null,
+      nextPost: posts[idx - 1] ?? null,
+    },
+  }));
 }
 
-const { post } = Astro.props;
-const { Content } = await render(post);
+const { post, prevPost, nextPost } = Astro.props;
+const { Content, headings } = await render(post);
+const toc = headings.filter((h) => h.depth >= 2 && h.depth <= 3);
+const wordCount = (post.body ?? '').trim().split(/\s+/).filter(Boolean).length;
+const readMins = Math.max(1, Math.round(wordCount / 220));
 ---
-<BaseLayout title={post.data.title} description={post.data.description} routeLabel={`ROUTE // /BLOG/${post.id.toUpperCase()}`}>
-  <article class="mx-auto max-w-3xl pt-12">
-    <div class="font-mono-arch mb-3 text-xs font-semibold uppercase" style="color:var(--red);">
-      {post.data.gear} · {post.data.date.toISOString().slice(0, 10)}
-    </div>
-    <h1 class="font-display mb-8 text-5xl font-bold tracking-tight">{post.data.title}</h1>
-    <div class="space-y-5 text-base leading-relaxed" style="color:var(--ink-soft);">
-      <Content />
+<BaseLayout title={post.data.title + ' · Blog · Atelier'} description={post.data.description} itemTitle={post.data.title}>
+  <div class="read-progress" aria-hidden="true"><div class="read-progress-fill" id="readProgressFill"></div></div>
+
+  <article class="essay-grid">
+    <aside class="essay-rail font-mono-arch" aria-label="Essay metadata and contents">
+      <div class="rail-sticky">
+        <div class="rail-meta">
+          <div><span>PUBLISHED</span><time datetime={post.data.date.toISOString().slice(0, 10)}>{formatDate(post.data.date)}</time></div>
+          <div><span>READING TIME</span><span>{readMins} MIN</span></div>
+          <div><span>FORMAT</span><span class="rail-gear">{post.data.gear === 'mdx' ? 'MDX · INTERACTIVE' : 'MD · ZERO-JS'}</span></div>
+        </div>
+
+        {post.data.tags.length > 0 && (
+          <div class="rail-tags">
+            {post.data.tags.map((tag) => (
+              <span>#{tag}</span>
+            ))}
+          </div>
+        )}
+
+        {toc.length > 0 && (
+          <nav class="rail-toc" aria-label="On this page">
+            <div class="rail-toc-title">CONTENTS</div>
+            <ol>
+              {toc.map((h) => (
+                <li class={h.depth === 3 ? 'toc-sub' : undefined}>
+                  <a href={`#${h.slug}`} data-toc-link={h.slug}>{h.text}</a>
+                </li>
+              ))}
+            </ol>
+          </nav>
+        )}
+      </div>
+    </aside>
+
+    <div class="essay-main">
+      <header class="essay-header">
+        <h1 class="font-display essay-title" transition:name={`blog-title-${post.id}`}>{post.data.title}</h1>
+        <p class="essay-deck">{post.data.description}</p>
+      </header>
+
+      <div class="essay-prose">
+        <Content />
+      </div>
+
+      {(prevPost || nextPost) && (
+        <nav class="essay-pager font-mono-arch" aria-label="More essays">
+          <div>
+            {prevPost && (
+              <a href={sitePath('blog/' + prevPost.id)} class="pager-link">
+                <span class="pager-dir">← OLDER ESSAY</span>
+                <strong class="font-display">{prevPost.data.title}</strong>
+              </a>
+            )}
+          </div>
+          <div style="text-align:right;">
+            {nextPost && (
+              <a href={sitePath('blog/' + nextPost.id)} class="pager-link">
+                <span class="pager-dir">NEWER ESSAY →</span>
+                <strong class="font-display">{nextPost.data.title}</strong>
+              </a>
+            )}
+          </div>
+        </nav>
+      )}
     </div>
   </article>
 </BaseLayout>
+
+<script>
+  let articleController: AbortController | undefined;
+
+  function initEssayChrome() {
+    articleController?.abort();
+    const fill = document.getElementById('readProgressFill');
+    const article = document.querySelector<HTMLElement>('.essay-main');
+    if (!fill || !article) return;
+
+    articleController = new AbortController();
+    const { signal } = articleController;
+
+    const updateProgress = () => {
+      const rect = article.getBoundingClientRect();
+      const total = Math.max(1, article.offsetHeight - window.innerHeight * 0.65);
+      const passed = Math.max(0, Math.min(total, -rect.top + 80));
+      fill.style.width = `${(passed / total) * 100}%`;
+    };
+
+    window.addEventListener('scroll', updateProgress, { passive: true, signal });
+    window.addEventListener('resize', updateProgress, { signal });
+    updateProgress();
+
+    // Active section highlight in sticky Table of Contents
+    const links = [...document.querySelectorAll<HTMLAnchorElement>('[data-toc-link]')];
+    if (links.length) {
+      const headings = links
+        .map((a) => document.getElementById(a.dataset.tocLink || ''))
+        .filter((el): el is HTMLElement => Boolean(el));
+      const io = new IntersectionObserver(
+        (entries) => {
+          const visible = entries.find((e) => e.isIntersecting);
+          if (!visible) return;
+          links.forEach((a) => {
+            a.setAttribute('aria-current', a.dataset.tocLink === visible.target.id ? 'true' : 'false');
+          });
+        },
+        { rootMargin: '-15% 0px -70% 0px' }
+      );
+      headings.forEach((h) => io.observe(h));
+      signal.addEventListener('abort', () => io.disconnect());
+    }
+  }
+
+  document.addEventListener('astro:page-load', initEssayChrome);
+  initEssayChrome();
+</script>
+
+<style>
+  .read-progress {
+    position: fixed;
+    top: 60px;
+    left: 0;
+    right: 0;
+    height: 2px;
+    z-index: 48;
+    background: transparent;
+    pointer-events: none;
+  }
+  .read-progress-fill {
+    height: 100%;
+    width: 0;
+    background: var(--red);
+    transition: width 0.08s linear;
+  }
+
+  .essay-grid {
+    display: grid;
+    grid-template-columns: minmax(12rem, 1fr) minmax(0, 3fr);
+    gap: clamp(2rem, 5vw, 5rem);
+    padding-top: clamp(2rem, 5vw, 3.75rem);
+  }
+  .rail-sticky {
+    position: sticky;
+    top: 5.5rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+    border-top: 2px solid var(--ink);
+    padding-top: 1rem;
+  }
+  .rail-meta {
+    display: grid;
+    gap: 0.65rem;
+    font-size: 0.7rem;
+    letter-spacing: 0.04em;
+  }
+  .rail-meta > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
+    border-bottom: 1px solid var(--hair);
+    padding-bottom: 0.45rem;
+    color: var(--mute);
+  }
+  .rail-meta > div > :last-child {
+    color: var(--ink);
+    font-weight: 600;
+  }
+  .rail-gear {
+    color: var(--red) !important;
+  }
+  .rail-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    font-size: 0.68rem;
+    color: var(--blue);
+  }
+  .rail-toc-title {
+    font-size: 0.68rem;
+    color: var(--mute);
+    letter-spacing: 0.06em;
+    margin-bottom: 0.6rem;
+  }
+  .rail-toc ol {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.45rem;
+    font-size: 0.74rem;
+  }
+  .rail-toc li.toc-sub {
+    padding-left: 0.75rem;
+  }
+  .rail-toc a {
+    display: block;
+    color: var(--ink-soft);
+    border-left: 2px solid transparent;
+    padding-left: 0.55rem;
+    text-decoration: none;
+  }
+  .rail-toc a:hover,
+  .rail-toc a[aria-current='true'] {
+    color: var(--ink);
+    border-left-color: var(--red);
+    font-weight: 600;
+  }
+
+  .essay-main {
+    max-width: 66ch;
+  }
+  .essay-header {
+    border-bottom: 1.5px solid var(--hair-strong);
+    padding-bottom: 1.75rem;
+    margin-bottom: 2rem;
+  }
+  .essay-title {
+    font-size: clamp(2.3rem, 5vw, 4rem);
+    line-height: 1.02;
+    font-weight: 700;
+    letter-spacing: -0.045em;
+    margin: 0 0 1rem;
+  }
+  .essay-deck {
+    font-size: clamp(1.05rem, 1.6vw, 1.25rem);
+    line-height: 1.5;
+    color: var(--ink-soft);
+    margin: 0;
+    max-width: 56ch;
+  }
+
+  .essay-prose {
+    display: grid;
+    gap: 1.25rem;
+    font-size: 1.04rem;
+    line-height: 1.72;
+    color: var(--ink-soft);
+  }
+  .essay-prose :global(h2) {
+    font: 700 clamp(1.55rem, 2.6vw, 2.15rem)/1.12 'Space Grotesk', sans-serif;
+    letter-spacing: -0.03em;
+    color: var(--ink);
+    margin: 1.5rem 0 0.25rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--hair);
+    scroll-margin-top: 5.5rem;
+  }
+  .essay-prose :global(h3) {
+    font: 700 1.2rem/1.25 'Space Grotesk', sans-serif;
+    color: var(--ink);
+    margin: 0.75rem 0 0;
+    scroll-margin-top: 5.5rem;
+  }
+  .essay-prose :global(p) {
+    margin: 0;
+  }
+  .essay-prose :global(ul),
+  .essay-prose :global(ol) {
+    padding-left: 1.3rem;
+    display: grid;
+    gap: 0.5rem;
+    margin: 0;
+  }
+  .essay-prose :global(ul) { list-style: square; }
+  .essay-prose :global(strong) { color: var(--ink); }
+  .essay-prose :global(code) {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 0.86em;
+    color: var(--red);
+  }
+  .essay-prose :global(blockquote) {
+    margin: 0.5rem 0;
+    padding-left: 1.25rem;
+    border-left: 3px solid var(--red);
+    color: var(--ink);
+    font-style: italic;
+  }
+
+  .essay-pager {
+    margin-top: 3.5rem;
+    padding-top: 1.5rem;
+    border-top: 1.5px solid var(--hair-strong);
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.5rem;
+  }
+  .pager-link {
+    display: inline-grid;
+    gap: 0.3rem;
+    text-decoration: none;
+    color: var(--ink);
+  }
+  .pager-link:hover strong {
+    text-decoration: underline;
+  }
+  .pager-dir {
+    font-size: 0.68rem;
+    color: var(--red);
+    letter-spacing: 0.05em;
+  }
+  .pager-link strong {
+    font-size: 1.15rem;
+    letter-spacing: -0.02em;
+  }
+
+  @media (max-width: 54rem) {
+    .essay-grid {
+      grid-template-columns: 1fr;
+      gap: 2rem;
+    }
+    .rail-sticky {
+      position: static;
+    }
+    .essay-pager {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

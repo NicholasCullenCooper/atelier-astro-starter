@@ -1,0 +1,12 @@
+---
+import { getCollection } from 'astro:content';
+import CollectionIndex from '../../components/CollectionIndex.astro';
+import { formatDate, sitePath } from '../../lib/site';
+
+const posts = (await getCollection('blog')).sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf());
+const entries = posts.map(({ id, data }) => ({
+  title: data.title, href: sitePath('blog/' + id), description: data.description,
+  meta: formatDate(data.date), action: 'Read essay', transitionName: `blog-title-${id}`,
+}));
+---
+<CollectionIndex title="Blog" description="Essays and experiments." {entries} />

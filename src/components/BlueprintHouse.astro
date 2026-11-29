@@ -1,0 +1,1050 @@
+---
+import { sitePath } from '../lib/site';
+
+interface Props {
+  blogCount: number;
+  slideCount: number;
+  gameCount: number;
+}
+const { blogCount, slideCount, gameCount } = Astro.props;
+
+const rooms = [
+  {
+    id: 'study',
+    code: '01',
+    name: 'Upper Study',
+    section: 'Blog & MDX',
+    elevation: '+14.0M',
+    summary: `${blogCount} essays & interactive MDX notes—featuring a drafting desk and bookshelf bay on the top cantilever.`,
+    href: sitePath('blog'),
+    cta: 'Enter Blog →',
+    accent: '#B83A2D',
+  },
+  {
+    id: 'living',
+    code: '02',
+    name: 'Main Cantilever',
+    section: 'Slide Decks',
+    elevation: '+08.4M',
+    summary: `${slideCount} kinetic presentations staged in the sweeping glass living hall above the hanging stream stair.`,
+    href: sitePath('slides'),
+    cta: 'Enter Slides →',
+    accent: '#1D4ED8',
+  },
+  {
+    id: 'pavilion',
+    code: '03',
+    name: 'Waterfall Pavilion',
+    section: 'Static Arcade',
+    elevation: '+02.8M',
+    summary: `${gameCount} playable Canvas mini-games suspended directly above Bear Run's cascading ledges.`,
+    href: sitePath('games'),
+    cta: 'Enter Arcade →',
+    accent: '#C68B2C',
+  },
+  {
+    id: 'hearth',
+    code: '04',
+    name: 'Stone Hearth',
+    section: 'Reading List',
+    elevation: '+06.0M',
+    summary: 'Dated reading notes anchored inside the central vertical sandstone chimney core and warm firebox.',
+    href: sitePath('reading'),
+    cta: 'Enter Reading →',
+    accent: '#B83A2D',
+  },
+  {
+    id: 'bridge',
+    code: '05',
+    name: 'Entry Bridge',
+    section: 'Resources',
+    elevation: '+05.2M',
+    summary: 'Curated tools, setup notes, and bookmarks spanning the west cantilevered footbridge.',
+    href: sitePath('resources'),
+    cta: 'Enter Resources →',
+    accent: '#1D4ED8',
+  },
+];
+---
+<blueprint-house class="bh-stage" data-view-mode="exploded" data-rooms={JSON.stringify(rooms)}>
+  <!-- Top Architectural Stage Bar -->
+  <div class="bh-topbar font-mono-arch">
+    <div class="bh-title">
+      <span class="bh-pulse" aria-hidden="true"></span>
+      <span>FALLINGWATER STUDY // 3D WIREFRAME</span>
+    </div>
+
+    <div class="bh-mode-group" role="group" aria-label="Architectural morph mode">
+      <button type="button" data-morph="assembled" aria-pressed="false">Assembled</button>
+      <button type="button" data-morph="exploded" aria-pressed="true">Exploded</button>
+      <button type="button" data-morph="blueprint" aria-pressed="false">Blueprint</button>
+    </div>
+
+    <label class="bh-explode-slider" title="Scrub architectural explosion factor">
+      <span>EXPLODE</span>
+      <input type="range" id="bhExplodeRange" min="0" max="100" value="100" aria-label="Explode separation" />
+    </label>
+
+    <div class="bh-util-group">
+      <button type="button" data-reset-cam>Reset [0]</button>
+      <button type="button" data-fullscreen aria-pressed="false">Expand</button>
+    </div>
+  </div>
+
+  <!-- 3D Canvas Viewport + Floating Room Inspector -->
+  <div class="bh-viewport">
+    <canvas class="bh-canvas"></canvas>
+    <p class="bh-fallback font-mono-arch" hidden></p>
+
+    <!-- Floating Architectural Room Inspector -->
+    <aside class="bh-inspector" aria-live="polite">
+      <div class="bh-insp-code font-mono-arch" id="bhInspCode">EXPLODED // ALL LEVELS</div>
+      <h2 class="bh-insp-title font-display" id="bhInspTitle">Fallingwater Study</h2>
+      <p class="bh-insp-desc" id="bhInspDesc">
+        Click any architectural volume—or press keys 1–5—to lift upper floors, inspect the interior wireframe, and enter that section.
+      </p>
+      <div class="bh-insp-actions font-mono-arch">
+        <a id="bhInspLink" href={sitePath('blog')} class="bh-enter-btn" hidden>Enter Room →</a>
+        <button type="button" id="bhOverviewBtn" class="bh-back-btn" hidden>← Full Residence</button>
+      </div>
+    </aside>
+
+    <div class="bh-hint font-mono-arch" aria-hidden="true">
+      KEYS 1–5 ROOMS · E EXPLODE · CLICK ROOM TO MORPH · DRAG TO ORBIT
+    </div>
+  </div>
+
+  <!-- Click-Driven Room Navigation Bar -->
+  <nav class="bh-room-bar font-mono-arch" aria-label="Navigate rooms in 3D residence">
+    {rooms.map((room) => (
+      <button type="button" class="bh-room-btn" data-room-select={room.id} aria-pressed="false">
+        <span class="bh-room-num" style={`color:${room.accent};`}>{room.code}</span>
+        <span class="bh-room-meta">
+          <strong>{room.name}</strong>
+          <small>{room.elevation} · {room.section}</small>
+        </span>
+      </button>
+    ))}
+  </nav>
+</blueprint-house>
+
+<script>
+  interface RoomMeta {
+    id: string;
+    code: string;
+    name: string;
+    section: string;
+    elevation: string;
+    summary: string;
+    href: string;
+    cta: string;
+    accent: string;
+  }
+
+  type MorphMode = 'assembled' | 'exploded' | 'blueprint';
+
+  class BlueprintHouse extends HTMLElement {
+    private controller?: AbortController;
+    private rafId: number | null = null;
+
+    connectedCallback() {
+      this.controller?.abort();
+      const controller = new AbortController();
+      this.controller = controller;
+      void this.initScene(controller.signal);
+    }
+
+    disconnectedCallback() {
+      if (this.rafId !== null) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+      document.body.style.overflow = '';
+      this.controller?.abort();
+    }
+
+    private async initScene(signal: AbortSignal) {
+      const canvas = this.querySelector<HTMLCanvasElement>('.bh-canvas');
+      const fallback = this.querySelector<HTMLElement>('.bh-fallback');
+      const inspCode = this.querySelector<HTMLElement>('#bhInspCode');
+      const inspTitle = this.querySelector<HTMLElement>('#bhInspTitle');
+      const inspDesc = this.querySelector<HTMLElement>('#bhInspDesc');
+      const inspLink = this.querySelector<HTMLAnchorElement>('#bhInspLink');
+      const overviewBtn = this.querySelector<HTMLButtonElement>('#bhOverviewBtn');
+      const explodeRange = this.querySelector<HTMLInputElement>('#bhExplodeRange');
+      const morphBtns = [...this.querySelectorAll<HTMLButtonElement>('[data-morph]')];
+      const roomBtns = [...this.querySelectorAll<HTMLButtonElement>('[data-room-select]')];
+      const resetBtn = this.querySelector<HTMLButtonElement>('[data-reset-cam]');
+      const fsBtn = this.querySelector<HTMLButtonElement>('[data-fullscreen]');
+
+      if (!canvas || !fallback) return;
+      const rooms: RoomMeta[] = JSON.parse(this.dataset.rooms || '[]');
+      const roomMap = new Map(rooms.map((r) => [r.id, r]));
+
+      let THREE: typeof import('three');
+      try {
+        THREE = await import('three');
+      } catch {
+        fallback.hidden = false;
+        fallback.textContent = 'Run "npm install" to enable the Three.js 3D Blueprint Residence.';
+        return;
+      }
+      if (signal.aborted) return;
+
+      let renderer: import('three').WebGLRenderer;
+      try {
+        renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+      } catch {
+        fallback.hidden = false;
+        fallback.textContent = 'WebGL is unavailable on this device. Use the index below to browse.';
+        return;
+      }
+
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 160);
+
+      // Lighting: warm architectural daylight + interior hearth glow for night/slate mode
+      const hemi = new THREE.HemisphereLight(0xfffaf0, 0x777368, 0.88);
+      scene.add(hemi);
+
+      const sun = new THREE.DirectionalLight(0xfff1d8, 1.45);
+      sun.position.set(13, 20, 14);
+      sun.castShadow = true;
+      sun.shadow.mapSize.set(1024, 1024);
+      sun.shadow.camera.near = 2;
+      sun.shadow.camera.far = 55;
+      const sd = 14;
+      sun.shadow.camera.left = -sd;
+      sun.shadow.camera.right = sd;
+      sun.shadow.camera.top = sd;
+      sun.shadow.camera.bottom = -sd;
+      scene.add(sun);
+
+      const hearthLight = new THREE.PointLight(0xe04f3e, 0.6, 11);
+      hearthLight.position.set(-1.6, 2.2, -0.3);
+      scene.add(hearthLight);
+
+      const houseRoot = new THREE.Group();
+      scene.add(houseRoot);
+
+      interface ArchModule {
+        id: string;
+        group: import('three').Group;
+        solidMats: import('three').MeshStandardMaterial[];
+        glassMats: import('three').MeshStandardMaterial[];
+        detailMats: import('three').MeshStandardMaterial[];
+        edgeMats: import('three').LineBasicMaterial[];
+        assembled: import('three').Vector3;
+        exploded: import('three').Vector3;
+        accentColor: import('three').Color;
+        baseColorLight: import('three').Color;
+        baseColorDark: import('three').Color;
+        level: number;
+      }
+
+      const modules: ArchModule[] = [];
+      const clickableMeshes: import('three').Mesh[] = [];
+
+      const addArchBox = (
+        mod: ArchModule,
+        size: [number, number, number],
+        pos: [number, number, number],
+        opts: { isGlass?: boolean; isDetail?: boolean; detailColor?: number; clickable?: boolean; castShadow?: boolean } = {}
+      ) => {
+        const geo = new THREE.BoxGeometry(...size);
+        const solidMat = new THREE.MeshStandardMaterial({
+          color: opts.isDetail ? (opts.detailColor ?? 0xb83a2d) : opts.isGlass ? 0x8bb4d6 : 0xeae4d7,
+          roughness: opts.isGlass ? 0.14 : 0.84,
+          metalness: opts.isGlass ? 0.28 : 0.05,
+          transparent: true,
+          opacity: opts.isDetail ? 0.92 : opts.isGlass ? 0.2 : 0.76,
+        });
+        const mesh = new THREE.Mesh(geo, solidMat);
+        mesh.position.set(...pos);
+        mesh.castShadow = opts.castShadow ?? !opts.isGlass;
+        mesh.receiveShadow = true;
+
+        if (opts.clickable !== false) {
+          mesh.userData = { roomId: mod.id };
+          clickableMeshes.push(mesh);
+        }
+
+        if (opts.isDetail) mod.detailMats.push(solidMat);
+        else if (opts.isGlass) mod.glassMats.push(solidMat);
+        else mod.solidMats.push(solidMat);
+        mod.group.add(mesh);
+
+        const edgesGeo = new THREE.EdgesGeometry(geo);
+        const edgeMat = new THREE.LineBasicMaterial({
+          color: 0x141413,
+          transparent: true,
+          opacity: opts.isDetail ? 0.55 : 0.85,
+        });
+        const lines = new THREE.LineSegments(edgesGeo, edgeMat);
+        lines.position.set(...pos);
+        mod.edgeMats.push(edgeMat);
+        mod.group.add(lines);
+      };
+
+      const createModule = (
+        id: string,
+        assembled: [number, number, number],
+        exploded: [number, number, number],
+        accentHex: string,
+        level: number
+      ): ArchModule => {
+        const group = new THREE.Group();
+        group.position.set(...exploded);
+        houseRoot.add(group);
+        const mod: ArchModule = {
+          id,
+          group,
+          solidMats: [],
+          glassMats: [],
+          detailMats: [],
+          edgeMats: [],
+          assembled: new THREE.Vector3(...assembled),
+          exploded: new THREE.Vector3(...exploded),
+          accentColor: new THREE.Color(accentHex),
+          baseColorLight: new THREE.Color(0xeae4d7),
+          baseColorDark: new THREE.Color(0x232624),
+          level,
+        };
+        modules.push(mod);
+        return mod;
+      };
+
+      // ===== 0. SITE TOPOGRAPHY: BEAR RUN BOULDERS, POOL & WATERFALL =====
+      const siteGroup = new THREE.Group();
+      houseRoot.add(siteGroup);
+
+      const gridFloor = new THREE.GridHelper(30, 30, 0xb83a2d, 0x8c877c);
+      gridFloor.position.y = -1.7;
+      (gridFloor.material as import('three').Material).transparent = true;
+      (gridFloor.material as import('three').Material).opacity = 0.2;
+      siteGroup.add(gridFloor);
+
+      // Stepped natural sandstone rock ledges (Fallingwater's boulder base)
+      const rockMat = new THREE.MeshStandardMaterial({ color: 0xc9c0af, roughness: 0.94, transparent: true, opacity: 0.7 });
+      const rockEdgeMat = new THREE.LineBasicMaterial({ color: 0x5c574e, transparent: true, opacity: 0.45 });
+      const ledges: Array<{ s: [number, number, number]; p: [number, number, number] }> = [
+        { s: [8.5, 0.7, 5.4], p: [-2.4, -1.35, -0.8] },
+        { s: [5.4, 0.65, 3.8], p: [-3.4, -0.7, -1.3] },
+        { s: [4.2, 0.55, 3.2], p: [2.8, -1.42, -1.5] },
+      ];
+      ledges.forEach(({ s, p }) => {
+        const geo = new THREE.BoxGeometry(...s);
+        const m = new THREE.Mesh(geo, rockMat);
+        m.position.set(...p);
+        m.receiveShadow = true;
+        siteGroup.add(m);
+        const e = new THREE.LineSegments(new THREE.EdgesGeometry(geo), rockEdgeMat);
+        e.position.set(...p);
+        siteGroup.add(e);
+      });
+
+      // Animated cascading waterfall streamlines + ripple rings
+      const waterfallMat = new THREE.LineBasicMaterial({ color: 0x1d4ed8, transparent: true, opacity: 0.5 });
+      for (let i = 0; i < 11; i++) {
+        const x = -2.4 + i * 0.48;
+        const pts = [
+          new THREE.Vector3(x, -0.35, 1.35),
+          new THREE.Vector3(x, -0.35, 2.55),
+          new THREE.Vector3(x, -1.65, 3.0),
+          new THREE.Vector3(x, -1.65, 6.8),
+        ];
+        siteGroup.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), waterfallMat));
+      }
+
+      // Falling wireframe water droplets
+      const drops: Array<{ mesh: import('three').Mesh; baseX: number; phase: number }> = [];
+      const dropGeo = new THREE.BoxGeometry(0.05, 0.28, 0.05);
+      const dropMat = new THREE.MeshBasicMaterial({ color: 0x5b8def, transparent: true, opacity: 0.72 });
+      for (let i = 0; i < 14; i++) {
+        const dm = new THREE.Mesh(dropGeo, dropMat);
+        const bx = -2.1 + (i / 13) * 4.4;
+        siteGroup.add(dm);
+        drops.push({ mesh: dm, baseX: bx, phase: i * 0.43 });
+      }
+
+      // Concentric ripple rings at waterfall splash zone
+      const ripples: Array<{ mesh: import('three').Mesh; phase: number }> = [];
+      for (let i = 0; i < 3; i++) {
+        const rGeo = new THREE.RingGeometry(0.45, 0.5, 32);
+        const rMat = new THREE.MeshBasicMaterial({ color: 0x1d4ed8, side: THREE.DoubleSide, transparent: true, opacity: 0.35 });
+        const rm = new THREE.Mesh(rGeo, rMat);
+        rm.rotation.x = -Math.PI / 2;
+        rm.position.set(0.1, -1.64, 3.35);
+        siteGroup.add(rm);
+        ripples.push({ mesh: rm, phase: i * 0.33 });
+      }
+
+      // Vertical dashed blueprint alignment guides
+      const guideMat = new THREE.LineDashedMaterial({
+        color: 0xb83a2d,
+        dashSize: 0.26,
+        gapSize: 0.2,
+        transparent: true,
+        opacity: 0.42,
+      });
+      [
+        [-1.6, -1.3],
+        [3.6, 0.4],
+        [-2.8, 1.5],
+        [0.4, 2.3],
+      ].forEach(([gx, gz]) => {
+        const g = new THREE.BufferGeometry().setFromPoints([
+          new THREE.Vector3(gx, -1.6, gz),
+          new THREE.Vector3(gx, 9.8, gz),
+        ]);
+        const line = new THREE.Line(g, guideMat);
+        line.computeLineDistances();
+        siteGroup.add(line);
+      });
+
+      // ===== 1. STONE HEARTH CORE (04 // READING) =====
+      const hearth = createModule('hearth', [-1.6, 2.5, -1.3], [-1.6, 2.8, -1.9], '#B83A2D', 1);
+      addArchBox(hearth, [2.15, 7.0, 2.15], [0, 0, 0]);
+      // Horizontal sandstone masonry courses
+      for (let y = -2.8; y <= 2.8; y += 0.72) {
+        addArchBox(hearth, [2.26, 0.07, 2.26], [0, y, 0], { clickable: false });
+      }
+      // Glowing recessed hearth firebox facing living room
+      addArchBox(hearth, [0.95, 0.72, 0.24], [0, -0.35, 1.02], { isDetail: true, detailColor: 0xe04f3e });
+
+      // ===== 2. ENTRY BRIDGE & WEST GALLERY (05 // RESOURCES) =====
+      const bridge = createModule('bridge', [-5.35, 1.9, -1.3], [-6.8, 2.3, -1.3], '#1D4ED8', 1);
+      addArchBox(bridge, [5.2, 0.32, 1.65], [0, 0, 0]);
+      addArchBox(bridge, [5.2, 0.56, 0.14], [0, 0.42, 0.74]);
+      addArchBox(bridge, [5.2, 0.56, 0.14], [0, 0.42, -0.74]);
+      // Architectural bridge balusters + cantilevered entry canopy
+      for (let bx = -2.2; bx <= 2.2; bx += 0.55) {
+        addArchBox(bridge, [0.05, 0.56, 0.05], [bx, 0.42, 0.74], { clickable: false });
+      }
+      addArchBox(bridge, [2.1, 0.12, 2.0], [1.4, 1.35, 0], { isDetail: true, detailColor: 0x1d4ed8, clickable: false });
+
+      // ===== 3. LOWER WATERFALL PAVILION (03 // ARCADE) =====
+      const pavilion = createModule('pavilion', [-0.35, 0.55, 1.2], [-0.35, 0.25, 2.05], '#C68B2C', 1);
+      addArchBox(pavilion, [6.4, 0.36, 3.9], [0, -0.45, 0]);
+      addArchBox(pavilion, [6.4, 0.52, 0.18], [0, -0.05, 1.86]);
+      addArchBox(pavilion, [0.18, 0.52, 3.9], [-3.1, -0.05, 0]);
+      addArchBox(pavilion, [4.6, 1.35, 2.4], [-0.3, 0.4, -0.35], { isGlass: true });
+      // Interior miniature: stacked Bauhaus arcade sculpture plinth
+      addArchBox(pavilion, [0.85, 0.18, 0.65], [0.55, -0.16, 0.15], { isDetail: true, detailColor: 0x2e2d29, clickable: false });
+      addArchBox(pavilion, [0.68, 0.18, 0.55], [0.62, 0.04, 0.15], { isDetail: true, detailColor: 0xc68b2c, clickable: false });
+      addArchBox(pavilion, [0.52, 0.18, 0.48], [0.48, 0.24, 0.15], { isDetail: true, detailColor: 0xb83a2d, clickable: false });
+
+      // ===== 4. MAIN CANTILEVER LIVING ROOM (02 // SLIDE DECKS) =====
+      const living = createModule('living', [1.25, 2.38, 0.25], [2.1, 3.6, 0.6], '#1D4ED8', 2);
+      addArchBox(living, [8.0, 0.42, 4.5], [0, -0.65, 0]);
+      addArchBox(living, [8.0, 0.78, 0.22], [0, -0.1, 2.15]);
+      addArchBox(living, [0.22, 0.78, 4.5], [3.9, -0.1, 0]);
+      // Panoramic corner glass + steel mullions
+      addArchBox(living, [5.7, 1.55, 3.05], [-0.35, 0.35, -0.25], { isGlass: true });
+      for (let mx = -2.9; mx <= 2.3; mx += 0.95) {
+        addArchBox(living, [0.06, 1.55, 0.06], [mx, 0.35, 1.27], { clickable: false });
+      }
+      // Iconic Fallingwater suspended hanging stair descending toward the stream!
+      for (let st = 0; st < 5; st++) {
+        addArchBox(living, [0.75, 0.07, 0.34], [1.65, -0.95 - st * 0.28, 0.8 + st * 0.22], {
+          isDetail: true,
+          detailColor: 0xb83a2d,
+          clickable: false,
+        });
+      }
+      addArchBox(living, [0.04, 1.5, 0.04], [1.3, -1.45, 1.25], { clickable: false });
+      addArchBox(living, [0.04, 1.5, 0.04], [2.0, -1.45, 1.25], { clickable: false });
+      // Interior miniature: Wright built-in L-sofa + low table + slide wall
+      addArchBox(living, [2.1, 0.38, 0.62], [-0.8, -0.24, -0.95], { isDetail: true, detailColor: 0xc68b2c, clickable: false });
+      addArchBox(living, [0.62, 0.38, 1.4], [-1.54, -0.24, -0.25], { isDetail: true, detailColor: 0xc68b2c, clickable: false });
+      addArchBox(living, [1.05, 0.22, 0.65], [-0.45, -0.32, 0.05], { isDetail: true, detailColor: 0x2e2d29, clickable: false });
+      addArchBox(living, [0.12, 1.05, 1.65], [2.15, 0.25, -0.35], { isDetail: true, detailColor: 0x1d4ed8, clickable: false });
+
+      // ===== 5. UPPER STUDY TERRACE (01 // BLOG & MDX) =====
+      const study = createModule('study', [-0.9, 4.4, 0.95], [-1.4, 6.4, 1.25], '#B83A2D', 3);
+      addArchBox(study, [4.5, 0.4, 6.3], [0, -0.65, 0]);
+      addArchBox(study, [4.5, 0.72, 0.2], [0, -0.15, 3.05]);
+      addArchBox(study, [0.2, 0.72, 6.3], [-2.15, -0.15, 0]);
+      addArchBox(study, [3.2, 1.45, 3.9], [0.2, 0.3, -0.6], { isGlass: true });
+      // Interior miniature: Architect's drafting desk, red lamp, and bookcase
+      addArchBox(study, [1.55, 0.52, 0.75], [0.15, -0.18, -0.2], { isDetail: true, detailColor: 0x2e2d29, clickable: false });
+      addArchBox(study, [0.22, 0.26, 0.22], [0.68, 0.2, -0.35], { isDetail: true, detailColor: 0xb83a2d, clickable: false });
+      addArchBox(study, [0.35, 1.22, 1.8], [1.48, 0.18, -1.1], { isDetail: true, detailColor: 0xc68b2c, clickable: false });
+
+      // ===== 6. CONCRETE TRELLIS ROOF CROWN =====
+      const roof = createModule('roof', [-0.6, 5.85, -0.25], [-0.6, 8.8, -0.25], '#141413', 4);
+      addArchBox(roof, [5.9, 0.24, 4.5], [0, 0, 0], { clickable: false });
+      for (let bx = -2.4; bx <= 2.4; bx += 0.75) {
+        addArchBox(roof, [0.13, 0.22, 5.5], [bx, 0.02, 0.55], { clickable: false });
+      }
+
+      // ===== INTERACTION STATE & CAMERA CHOREOGRAPHY =====
+      let viewMode: MorphMode = 'exploded';
+      let explodeFactor = 1.0; // 0 = assembled, 1 = fully exploded
+      let selectedRoom: string | null = null;
+      let hoveredRoom: string | null = null;
+
+      const CAM_VIEWS: Record<string, { th: number; ph: number; r: number; look: [number, number, number] }> = {
+        overview: { th: 0.66, ph: 1.05, r: 20.5, look: [-0.4, 2.8, 0.2] },
+        study: { th: 0.36, ph: 0.98, r: 10.6, look: [-1.1, 5.4, 1.0] },
+        living: { th: 0.72, ph: 1.08, r: 11.4, look: [1.5, 3.0, 0.4] },
+        pavilion: { th: 0.28, ph: 1.14, r: 10.8, look: [-0.3, 0.5, 1.6] },
+        hearth: { th: -0.44, ph: 1.04, r: 11.2, look: [-1.6, 2.7, -1.5] },
+        bridge: { th: -0.76, ph: 1.06, r: 11.4, look: [-5.8, 2.1, -1.3] },
+      };
+
+      let theta = CAM_VIEWS.overview.th;
+      let phi = CAM_VIEWS.overview.ph;
+      let radius = CAM_VIEWS.overview.r;
+      let targetTheta = theta;
+      let targetPhi = phi;
+      let targetRadius = radius;
+      const currentLook = new THREE.Vector3(...CAM_VIEWS.overview.look);
+      const desiredLook = currentLook.clone();
+
+      const updateInspector = () => {
+        const room = selectedRoom ? roomMap.get(selectedRoom) : hoveredRoom ? roomMap.get(hoveredRoom) : null;
+        if (room) {
+          if (inspCode) inspCode.textContent = `${room.code} // ${room.elevation} · ${room.section.toUpperCase()}`;
+          if (inspTitle) inspTitle.textContent = room.name;
+          if (inspDesc) inspDesc.textContent = room.summary;
+          if (inspLink) {
+            inspLink.href = room.href;
+            inspLink.textContent = room.cta;
+            inspLink.hidden = false;
+            inspLink.style.background = room.accent;
+            inspLink.style.borderColor = room.accent;
+          }
+          if (overviewBtn) overviewBtn.hidden = !selectedRoom;
+        } else {
+          if (inspCode) inspCode.textContent = `MODE // ${viewMode.toUpperCase()} (${Math.round(explodeFactor * 100)}%)`;
+          if (inspTitle) inspTitle.textContent = 'Fallingwater Study';
+          if (inspDesc) {
+            inspDesc.textContent =
+              'Click any architectural volume—or press keys 1–5—to lift upper floors, inspect the interior wireframe, and enter that section.';
+          }
+          if (inspLink) inspLink.hidden = true;
+          if (overviewBtn) overviewBtn.hidden = true;
+        }
+
+        roomBtns.forEach((btn) => {
+          btn.setAttribute('aria-pressed', String(btn.dataset.roomSelect === selectedRoom));
+        });
+      };
+
+      const setMode = (mode: MorphMode) => {
+        viewMode = mode;
+        this.dataset.viewMode = mode;
+        explodeFactor = mode === 'assembled' ? 0 : 1;
+        if (explodeRange) explodeRange.value = String(Math.round(explodeFactor * 100));
+        morphBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.morph === mode)));
+        updateInspector();
+      };
+
+      const focusRoom = (roomId: string | null) => {
+        selectedRoom = roomId;
+        const preset = roomId && CAM_VIEWS[roomId] ? CAM_VIEWS[roomId] : CAM_VIEWS.overview;
+        targetTheta = preset.th;
+        targetPhi = preset.ph;
+        targetRadius = preset.r;
+        desiredLook.set(...preset.look);
+        updateInspector();
+      };
+
+      morphBtns.forEach((btn) => {
+        btn.addEventListener('click', () => setMode((btn.dataset.morph as MorphMode) || 'exploded'), { signal });
+      });
+
+      explodeRange?.addEventListener(
+        'input',
+        () => {
+          explodeFactor = Number(explodeRange.value) / 100;
+          if (explodeFactor < 0.05 && viewMode === 'exploded') viewMode = 'assembled';
+          else if (explodeFactor >= 0.05 && viewMode === 'assembled') viewMode = 'exploded';
+          morphBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.morph === viewMode)));
+          updateInspector();
+        },
+        { signal }
+      );
+
+      roomBtns.forEach((btn) => {
+        btn.addEventListener(
+          'click',
+          () => {
+            const id = btn.dataset.roomSelect || null;
+            if (id && selectedRoom === id) {
+              const room = roomMap.get(id);
+              if (room) window.location.href = room.href;
+              return;
+            }
+            focusRoom(id);
+          },
+          { signal }
+        );
+      });
+
+      overviewBtn?.addEventListener('click', () => focusRoom(null), { signal });
+      resetBtn?.addEventListener('click', () => focusRoom(null), { signal });
+
+      fsBtn?.addEventListener(
+        'click',
+        () => {
+          const isFs = this.classList.toggle('is-fullscreen');
+          fsBtn.setAttribute('aria-pressed', String(isFs));
+          fsBtn.textContent = isFs ? 'Exit Fullscreen' : 'Expand';
+          document.body.style.overflow = isFs ? 'hidden' : '';
+          resize();
+        },
+        { signal }
+      );
+
+      // Keyboard navigation: 1–5 rooms, 0/ESC overview, E toggle explode
+      document.addEventListener(
+        'keydown',
+        (e) => {
+          if (e.metaKey || e.ctrlKey || e.altKey) return;
+          if (e.target instanceof Element && e.target.closest('input, textarea, select, dialog[open]')) return;
+          const k = e.key.toLowerCase();
+          if (k === 'escape') {
+            if (this.classList.contains('is-fullscreen')) {
+              this.classList.remove('is-fullscreen');
+              if (fsBtn) {
+                fsBtn.setAttribute('aria-pressed', 'false');
+                fsBtn.textContent = 'Expand';
+              }
+              document.body.style.overflow = '';
+              resize();
+            } else if (selectedRoom) {
+              focusRoom(null);
+            }
+          } else if (k === '0') {
+            focusRoom(null);
+          } else if (k === 'e') {
+            setMode(explodeFactor > 0.5 ? 'assembled' : 'exploded');
+          } else if (k >= '1' && k <= '5') {
+            const picked = rooms[Number(k) - 1];
+            if (picked) focusRoom(picked.id);
+          }
+        },
+        { signal }
+      );
+
+      // Pointer drag orbit + click raycasting
+      const raycaster = new THREE.Raycaster();
+      const pointer = new THREE.Vector2(-9, -9);
+      let dragging = false;
+      let dragDist = 0;
+      let lastX = 0;
+      let lastY = 0;
+
+      canvas.addEventListener('pointerdown', (e) => {
+        dragging = true;
+        dragDist = 0;
+        lastX = e.clientX;
+        lastY = e.clientY;
+      }, { signal });
+      window.addEventListener('pointerup', () => { dragging = false; }, { signal });
+
+      canvas.addEventListener('pointermove', (e) => {
+        const rect = canvas.getBoundingClientRect();
+        pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+        if (dragging) {
+          const dx = e.clientX - lastX;
+          const dy = e.clientY - lastY;
+          dragDist += Math.hypot(dx, dy);
+          lastX = e.clientX;
+          lastY = e.clientY;
+          targetTheta -= dx * 0.006;
+          targetPhi = Math.max(0.42, Math.min(1.42, targetPhi - dy * 0.0045));
+        }
+      }, { signal });
+
+      canvas.addEventListener('wheel', (e) => {
+        e.preventDefault();
+        targetRadius = Math.max(8, Math.min(28, targetRadius + e.deltaY * 0.012));
+      }, { passive: false, signal });
+
+      canvas.addEventListener('click', () => {
+        if (dragDist > 6) return;
+        if (!hoveredRoom) {
+          if (selectedRoom) focusRoom(null);
+          return;
+        }
+        if (selectedRoom === hoveredRoom) {
+          const room = roomMap.get(hoveredRoom);
+          if (room) window.location.href = room.href;
+          return;
+        }
+        focusRoom(hoveredRoom);
+      }, { signal });
+
+      const resize = () => {
+        const wrap = canvas.parentElement;
+        if (!wrap) return;
+        const w = wrap.clientWidth || 800;
+        const h = wrap.clientHeight || 540;
+        camera.aspect = w / h;
+        camera.updateProjectionMatrix();
+        renderer.setSize(w, h, false);
+      };
+      window.addEventListener('resize', resize, { signal });
+      resize();
+
+      const inkLight = new THREE.Color(0x141413);
+      const inkDark = new THREE.Color(0xf3efe6);
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const clock = new THREE.Clock();
+      const tempPos = new THREE.Vector3();
+
+      const animateFrame = () => {
+        if (signal.aborted) return;
+        const t = clock.getElapsedTime();
+        const isSlate = document.documentElement.dataset.theme === 'slate';
+        const defaultInk = isSlate ? inkDark : inkLight;
+        const selectedMod = selectedRoom ? modules.find((m) => m.id === selectedRoom) : null;
+
+        // Adapt scene lighting to Limestone daylight vs Slate warm night gallery
+        hemi.intensity = isSlate ? 0.42 : 0.88;
+        sun.intensity = isSlate ? 0.95 : 1.45;
+        hearthLight.intensity = isSlate ? 2.4 + Math.sin(t * 4) * 0.35 : 0.45;
+        rockMat.color.setHex(isSlate ? 0x2a2d2a : 0xc9c0af);
+        rockMat.opacity = viewMode === 'blueprint' ? 0.08 : 0.72;
+
+        if (!selectedRoom && !dragging && !reducedMotion) {
+          targetTheta += 0.0005;
+        }
+
+        const ease = reducedMotion ? 1 : 0.085;
+        theta += (targetTheta - theta) * ease;
+        phi += (targetPhi - phi) * ease;
+        radius += (targetRadius - radius) * ease;
+        currentLook.lerp(desiredLook, ease);
+
+        camera.position.set(
+          currentLook.x + radius * Math.sin(phi) * Math.sin(theta),
+          currentLook.y + radius * Math.cos(phi),
+          currentLook.z + radius * Math.sin(phi) * Math.cos(theta)
+        );
+        camera.lookAt(currentLook);
+
+        raycaster.setFromCamera(pointer, camera);
+        const hits = raycaster.intersectObjects(clickableMeshes);
+        const nextHover = (hits[0]?.object?.userData?.roomId as string | undefined) || null;
+        if (nextHover !== hoveredRoom) {
+          hoveredRoom = nextHover;
+          canvas.style.cursor = hoveredRoom ? 'pointer' : dragging ? 'grabbing' : 'grab';
+          if (!selectedRoom) updateInspector();
+        }
+
+        // Smooth morph across continuous explodeFactor + cutaway auto-lift
+        const showGuides = explodeFactor > 0.12 || selectedRoom !== null;
+        guideMat.opacity += ((showGuides ? 0.42 : 0) - guideMat.opacity) * 0.1;
+
+        modules.forEach((mod) => {
+          const isFocus = mod.id === selectedRoom || (!selectedRoom && mod.id === hoveredRoom);
+          tempPos.lerpVectors(mod.assembled, mod.exploded, explodeFactor);
+
+          if (selectedMod && mod.id !== selectedMod.id && mod.level > selectedMod.level) {
+            tempPos.y += 2.75;
+          }
+          if (isFocus && mod.id !== 'roof') {
+            tempPos.y += 0.22;
+          }
+          mod.group.position.lerp(tempPos, ease);
+
+          const targetSolidOpacity =
+            viewMode === 'blueprint'
+              ? isFocus ? 0.2 : 0.03
+              : explodeFactor > 0.35
+                ? isFocus ? 0.85 : 0.44
+                : isFocus ? 0.92 : 0.78;
+
+          const targetGlassOpacity = viewMode === 'blueprint' ? 0.05 : isFocus ? 0.28 : 0.16;
+          const targetEdgeOpacity = isFocus ? 1.0 : selectedRoom ? 0.3 : 0.82;
+          const targetEdgeColor = isFocus ? mod.accentColor : defaultInk;
+          const targetFillColor = isFocus
+            ? mod.accentColor
+            : isSlate ? mod.baseColorDark : mod.baseColorLight;
+
+          mod.solidMats.forEach((m) => {
+            m.opacity += (targetSolidOpacity - m.opacity) * 0.12;
+            m.color.lerp(targetFillColor, 0.12);
+          });
+          mod.glassMats.forEach((m) => {
+            m.opacity += (targetGlassOpacity - m.opacity) * 0.12;
+          });
+          mod.detailMats.forEach((m) => {
+            const targetDet = viewMode === 'blueprint' ? (isFocus ? 0.65 : 0.22) : 0.92;
+            m.opacity += (targetDet - m.opacity) * 0.12;
+          });
+          mod.edgeMats.forEach((m) => {
+            m.opacity += (targetEdgeOpacity - m.opacity) * 0.12;
+            m.color.lerp(targetEdgeColor, 0.15);
+          });
+        });
+
+        // Animate waterfall droplets & pool ripples
+        if (!reducedMotion) {
+          waterfallMat.opacity = 0.32 + Math.sin(t * 2.2) * 0.12;
+          drops.forEach((d) => {
+            const p = (t * 1.15 + d.phase) % 1;
+            d.mesh.position.set(d.baseX, -0.35 - p * 1.32, 2.55 + p * 0.48);
+          });
+          ripples.forEach((r) => {
+            const p = (t * 0.55 + r.phase) % 1;
+            const s = 0.6 + p * 3.4;
+            r.mesh.scale.set(s, s, 1);
+            (r.mesh.material as import('three').MeshBasicMaterial).opacity = (1 - p) * 0.35;
+          });
+        }
+
+        renderer.render(scene, camera);
+        this.rafId = requestAnimationFrame(animateFrame);
+      };
+
+      updateInspector();
+      this.rafId = requestAnimationFrame(animateFrame);
+    }
+  }
+
+  if (!customElements.get('blueprint-house')) {
+    customElements.define('blueprint-house', BlueprintHouse);
+  }
+</script>
+
+<style>
+  .bh-stage {
+    display: flex;
+    flex-direction: column;
+    border: 1.5px solid var(--hair-strong);
+    background: var(--bg-elev);
+    margin-top: 1.5rem;
+  }
+  .bh-stage.is-fullscreen {
+    position: fixed;
+    inset: 0;
+    z-index: 80;
+    margin-top: 0;
+    border: 0;
+  }
+  .bh-topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem 1.25rem;
+    flex-wrap: wrap;
+    padding: 0.65rem 1rem;
+    border-bottom: 1px solid var(--hair-strong);
+    background: var(--bg);
+    font-size: 0.7rem;
+    letter-spacing: 0.04em;
+  }
+  .bh-title {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    font-weight: 700;
+  }
+  .bh-pulse {
+    width: 8px;
+    height: 8px;
+    background: var(--red);
+    display: inline-block;
+  }
+  .bh-mode-group,
+  .bh-util-group {
+    display: flex;
+    gap: 0.3rem;
+    flex-wrap: wrap;
+  }
+  .bh-explode-slider {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.66rem;
+    color: var(--mute);
+  }
+  .bh-explode-slider input[type='range'] {
+    width: 5.5rem;
+    accent-color: var(--red);
+    cursor: pointer;
+  }
+  .bh-topbar button {
+    font-size: 0.68rem;
+    text-transform: uppercase;
+    padding: 0.28rem 0.6rem;
+    border: 1px solid var(--hair);
+    color: var(--ink-soft);
+  }
+  .bh-topbar button[aria-pressed='true'] {
+    background: var(--ink);
+    color: var(--bg);
+    border-color: var(--ink);
+  }
+  .bh-viewport {
+    position: relative;
+    height: clamp(430px, 65vh, 680px);
+    min-height: 0;
+    overflow: hidden;
+  }
+  .bh-stage.is-fullscreen .bh-viewport {
+    flex: 1;
+    height: auto;
+  }
+  .bh-canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: grab;
+  }
+  .bh-fallback {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 2rem;
+    text-align: center;
+    color: var(--red);
+    font-size: 0.85rem;
+  }
+  .bh-inspector {
+    position: absolute;
+    top: 1rem;
+    left: 1rem;
+    max-width: min(21.5rem, calc(100% - 2rem));
+    padding: 1rem 1.1rem;
+    background: var(--bg);
+    border: 1px solid var(--hair-strong);
+    border-top: 3px solid var(--red);
+  }
+  .bh-insp-code {
+    font-size: 0.68rem;
+    color: var(--red);
+    font-weight: 600;
+    letter-spacing: 0.05em;
+  }
+  .bh-insp-title {
+    font-size: 1.45rem;
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+    margin: 0.3rem 0 0.45rem;
+    font-weight: 700;
+  }
+  .bh-insp-desc {
+    font-size: 0.84rem;
+    line-height: 1.48;
+    color: var(--ink-soft);
+    margin: 0;
+  }
+  .bh-insp-actions {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    margin-top: 0.85rem;
+  }
+  .bh-enter-btn {
+    display: inline-block;
+    padding: 0.42rem 0.8rem;
+    font-size: 0.72rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    color: #fff;
+    border: 1px solid var(--red);
+    text-decoration: none;
+  }
+  .bh-back-btn {
+    padding: 0.42rem 0.7rem;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    border: 1px solid var(--hair-strong);
+    color: var(--ink);
+  }
+  .bh-hint {
+    position: absolute;
+    right: 1rem;
+    bottom: 0.75rem;
+    font-size: 0.66rem;
+    color: var(--mute);
+    letter-spacing: 0.04em;
+    pointer-events: none;
+  }
+  .bh-room-bar {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    border-top: 1px solid var(--hair-strong);
+    background: var(--bg);
+  }
+  .bh-room-btn {
+    display: flex;
+    align-items: baseline;
+    gap: 0.6rem;
+    text-align: left;
+    padding: 0.85rem 1rem;
+    border-right: 1px solid var(--hair);
+    transition: background-color 0.2s ease;
+  }
+  .bh-room-btn:last-child {
+    border-right: 0;
+  }
+  .bh-room-btn:hover,
+  .bh-room-btn[aria-pressed='true'] {
+    background: var(--bg-elev);
+  }
+  .bh-room-btn[aria-pressed='true'] {
+    box-shadow: inset 0 3px 0 var(--red);
+  }
+  .bh-room-num {
+    font-size: 0.74rem;
+    font-weight: 700;
+  }
+  .bh-room-meta {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .bh-room-meta strong {
+    font-family: 'Space Grotesk', sans-serif;
+    font-size: 0.92rem;
+    font-weight: 700;
+    color: var(--ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .bh-room-meta small {
+    font-size: 0.65rem;
+    color: var(--mute);
+    text-transform: uppercase;
+  }
+  @media (max-width: 56rem) {
+    .bh-room-bar {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .bh-room-btn {
+      border-bottom: 1px solid var(--hair);
+    }
+    .bh-hint {
+      display: none;
+    }
+  }
+  @media (max-width: 34rem) {
+    .bh-room-bar {
+      grid-template-columns: 1fr;
+    }
+    .bh-inspector {
+      position: static;
+      max-width: none;
+      border-left: 0;
+      border-right: 0;
+      border-bottom: 0;
+    }
+    .bh-viewport {
+      height: 360px;
+    }
+  }
+</style>

@@ -1,0 +1,293 @@
+---
+import { sitePath } from '../lib/site';
+
+interface Props {
+  blogCount: number;
+  slideCount: number;
+  gameCount: number;
+}
+const { blogCount, slideCount, gameCount } = Astro.props;
+---
+<architectural-elevation class="arch-hero-wrap" data-mode="elevation">
+  <div class="arch-toolbar font-mono-arch">
+    <span class="arch-label">FIG 01 // LIVING ELEVATION</span>
+    <div class="arch-modes" role="group" aria-label="Architectural view mode">
+      <button type="button" data-mode-btn="elevation" aria-pressed="true">Elevation</button>
+      <button type="button" data-mode-btn="wireframe" aria-pressed="false">Wireframe</button>
+      <button type="button" data-mode-btn="section" aria-pressed="false">Section</button>
+    </div>
+  </div>
+
+  <svg
+    class="arch-svg"
+    viewBox="0 0 600 320"
+    role="img"
+    aria-label="Interactive Prairie-style architectural elevation linking to Blog, Slides, and Games"
+  >
+    <!-- Blueprint Axis Grid -->
+    <line class="draft-line" x1="20" y1="276" x2="580" y2="276" stroke="currentColor" stroke-width="1.5" />
+    <line class="draft-line" x1="88" y1="24" x2="88" y2="288" stroke="currentColor" stroke-width="1" stroke-dasharray="4 4" opacity="0.35" />
+    <line class="draft-line" x1="300" y1="24" x2="300" y2="288" stroke="currentColor" stroke-width="1" stroke-dasharray="4 4" opacity="0.35" />
+    <line class="draft-line" x1="512" y1="24" x2="512" y2="288" stroke="currentColor" stroke-width="1" stroke-dasharray="4 4" opacity="0.35" />
+
+    <!-- Central Structural Pier (Frank Lloyd Wright Core) -->
+    <rect class="pier-fill" x="206" y="42" width="64" height="234" fill="currentColor" opacity="0.1" />
+    <rect class="draft-line" x="206" y="42" width="64" height="234" fill="none" stroke="currentColor" stroke-width="1.5" />
+
+    <!-- Section-Mode Internal Truss Diagonals -->
+    <g class="truss-lines" stroke="var(--red)" stroke-width="1.2" opacity="0">
+      <line x1="206" y1="42" x2="270" y2="106" />
+      <line x1="270" y1="106" x2="206" y2="170" />
+      <line x1="206" y1="170" x2="270" y2="234" />
+      <line x1="270" y1="234" x2="206" y2="276" />
+      <line x1="270" y1="42" x2="206" y2="106" />
+      <line x1="206" y1="106" x2="270" y2="170" />
+      <line x1="270" y1="170" x2="206" y2="234" />
+      <line x1="206" y1="234" x2="270" y2="276" />
+    </g>
+
+    <!-- Bauhaus Geometric Compass Accent -->
+    <circle class="draft-line" cx="512" cy="84" r="28" fill="none" stroke="currentColor" stroke-width="1.5" />
+    <circle class="compass-dot" cx="512" cy="84" r="6" fill="var(--red)" />
+
+    <!-- Floor 3: Blog Cantilever -->
+    <a href={sitePath('blog')} class="arch-slab" data-depth="-14" aria-label={`Open Blog (${blogCount} posts)`}>
+      <rect class="slab-rect slab-red" x="112" y="68" width="356" height="34" />
+      <text class="slab-text slab-text-light" x="128" y="89">+14.0M // BLOG &amp; MDX ({blogCount})</text>
+      <text class="slab-arrow slab-text-light" x="448" y="89">→</text>
+    </a>
+
+    <!-- Floor 2: Slides Cantilever -->
+    <a href={sitePath('slides')} class="arch-slab" data-depth="18" aria-label={`Open Slides (${slideCount} decks)`}>
+      <rect class="slab-rect slab-blue" x="236" y="138" width="312" height="34" />
+      <text class="slab-text slab-text-light" x="252" y="159">+08.4M // SLIDE DECKS ({slideCount})</text>
+      <text class="slab-arrow slab-text-light" x="528" y="159">→</text>
+    </a>
+
+    <!-- Floor 1: Games Plinth -->
+    <a href={sitePath('games')} class="arch-slab" data-depth="-10" aria-label={`Open Games (${gameCount} playable)`}>
+      <rect class="slab-rect slab-ochre" x="54" y="208" width="324" height="34" />
+      <text class="slab-text slab-text-dark" x="70" y="229">+02.1M // ARCADE ({gameCount})</text>
+      <text class="slab-arrow slab-text-dark" x="358" y="229">→</text>
+    </a>
+
+    <!-- Ground Scale Coordinates -->
+    <text class="scale-label" x="20" y="302">00.0M</text>
+    <text class="scale-label" x="282" y="302">12.0M</text>
+    <text class="scale-label" x="544" y="302">24.0M</text>
+  </svg>
+
+  <div class="arch-caption font-mono-arch">
+    <span>CLICK ANY STRUCTURAL LEVEL TO NAVIGATE</span>
+    <span id="archModeReadout">MODE // ELEVATION</span>
+  </div>
+</architectural-elevation>
+
+<script>
+  import { animate, stagger } from 'animejs';
+
+  class ArchitecturalElevation extends HTMLElement {
+    private controller?: AbortController;
+
+    connectedCallback() {
+      this.controller?.abort();
+      const controller = new AbortController();
+      this.controller = controller;
+      const { signal } = controller;
+
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const svg = this.querySelector<SVGSVGElement>('.arch-svg');
+      const lines = [...this.querySelectorAll<SVGGeometryElement>('.draft-line')];
+      const slabs = [...this.querySelectorAll<SVGGElement>('.arch-slab')];
+      const buttons = [...this.querySelectorAll<HTMLButtonElement>('[data-mode-btn]')];
+      const readout = this.querySelector<HTMLElement>('#archModeReadout');
+
+      // Blueprint pen-draw animation on entrance
+      if (!reducedMotion && lines.length) {
+        lines.forEach((line) => {
+          const len = line.getTotalLength();
+          line.style.strokeDasharray = String(len);
+          line.style.strokeDashoffset = String(len);
+        });
+        animate(lines, {
+          strokeDashoffset: [
+            (el: SVGGeometryElement) => el.getTotalLength(),
+            0,
+          ],
+          duration: 950,
+          ease: 'out(4)',
+          delay: stagger(70),
+          onComplete: () => {
+            lines.forEach((line) => {
+              line.style.strokeDasharray = '';
+              line.style.strokeDashoffset = '';
+            });
+          },
+        });
+
+        animate(slabs, {
+          opacity: [0, 1],
+          translateX: [-22, 0],
+          duration: 720,
+          ease: 'out(4)',
+          delay: stagger(90, { start: 180 }),
+        });
+      }
+
+      // Subtle pointer-driven cantilever parallax
+      if (!reducedMotion && svg) {
+        svg.addEventListener(
+          'pointermove',
+          (e) => {
+            const rect = svg.getBoundingClientRect();
+            const nx = (e.clientX - rect.left) / rect.width - 0.5;
+            slabs.forEach((slab) => {
+              const depth = Number(slab.dataset.depth || 0);
+              slab.style.setProperty('--px', `${(nx * depth).toFixed(1)}px`);
+            });
+          },
+          { signal }
+        );
+        svg.addEventListener(
+          'pointerleave',
+          () => {
+            slabs.forEach((slab) => slab.style.setProperty('--px', '0px'));
+          },
+          { signal }
+        );
+      }
+
+      // View mode switcher: Elevation / Wireframe / Section
+      buttons.forEach((btn) => {
+        btn.addEventListener(
+          'click',
+          () => {
+            const mode = btn.dataset.modeBtn || 'elevation';
+            this.dataset.mode = mode;
+            buttons.forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
+            if (readout) readout.textContent = `MODE // ${mode.toUpperCase()}`;
+          },
+          { signal }
+        );
+      });
+    }
+
+    disconnectedCallback() {
+      this.controller?.abort();
+    }
+  }
+
+  if (!customElements.get('architectural-elevation')) {
+    customElements.define('architectural-elevation', ArchitecturalElevation);
+  }
+</script>
+
+<style>
+  .arch-hero-wrap {
+    display: block;
+    border-top: 2px solid var(--ink);
+    border-bottom: 1px solid var(--hair);
+    background: var(--bg-elev);
+    padding: 0.9rem 1.1rem;
+  }
+  .arch-toolbar,
+  .arch-caption {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    font-size: 0.68rem;
+    letter-spacing: 0.04em;
+    color: var(--mute);
+  }
+  .arch-label {
+    color: var(--red);
+    font-weight: 600;
+  }
+  .arch-modes {
+    display: flex;
+    gap: 0.3rem;
+  }
+  .arch-modes button {
+    font-size: 0.66rem;
+    text-transform: uppercase;
+    padding: 0.2rem 0.5rem;
+    border: 1px solid var(--hair);
+    color: var(--ink-soft);
+  }
+  .arch-modes button[aria-pressed='true'] {
+    background: var(--ink);
+    color: var(--bg);
+    border-color: var(--ink);
+  }
+  .arch-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    margin: 0.5rem 0;
+    color: var(--ink);
+  }
+  .scale-label {
+    font: 500 10px 'JetBrains Mono', monospace;
+    fill: var(--mute);
+  }
+  .arch-slab {
+    --px: 0px;
+    --hover-x: 0px;
+    transform: translateX(calc(var(--px) + var(--hover-x)));
+    transition: transform 0.35s var(--ease-arch);
+    cursor: pointer;
+    text-decoration: none;
+  }
+  .arch-slab:hover,
+  .arch-slab:focus-visible {
+    --hover-x: 10px;
+  }
+  .slab-rect {
+    transition: fill 0.3s ease, stroke 0.3s ease, fill-opacity 0.3s ease;
+    stroke-width: 1.5;
+    stroke: transparent;
+  }
+  .slab-red { fill: var(--red); }
+  .slab-blue { fill: var(--blue); }
+  .slab-ochre { fill: var(--ochre); }
+  .slab-text,
+  .slab-arrow {
+    font: 600 11px 'JetBrains Mono', monospace;
+    letter-spacing: 0.04em;
+    pointer-events: none;
+    transition: fill 0.3s ease;
+  }
+  .slab-text-light { fill: #F3EFE6; }
+  .slab-text-dark { fill: #141413; }
+
+  /* Wireframe Mode */
+  .arch-hero-wrap[data-mode='wireframe'] .slab-rect {
+    fill-opacity: 0.08;
+    stroke-dasharray: 4 3;
+  }
+  .arch-hero-wrap[data-mode='wireframe'] .slab-red { stroke: var(--red); }
+  .arch-hero-wrap[data-mode='wireframe'] .slab-blue { stroke: var(--blue); }
+  .arch-hero-wrap[data-mode='wireframe'] .slab-ochre { stroke: var(--ochre); }
+  .arch-hero-wrap[data-mode='wireframe'] .slab-text,
+  .arch-hero-wrap[data-mode='wireframe'] .slab-arrow {
+    fill: var(--ink);
+  }
+  .arch-hero-wrap[data-mode='wireframe'] .pier-fill {
+    opacity: 0;
+  }
+
+  /* Section Cutaway Mode */
+  .arch-hero-wrap[data-mode='section'] .truss-lines {
+    opacity: 0.85;
+    transition: opacity 0.3s ease;
+  }
+  .arch-hero-wrap[data-mode='section'] .slab-rect {
+    fill-opacity: 0.88;
+    stroke: var(--ink);
+  }
+  .arch-hero-wrap[data-mode='section'] .pier-fill {
+    opacity: 0.05;
+  }
+</style>

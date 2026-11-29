@@ -1,22 +1,65 @@
 ---
 title: "Bauhaus Geometry in 60fps"
-description: "An isolated static slide deck demonstrating architectural typography and zero-leakage CSS."
+description: "Five slides on Swiss typography, Prairie cantilevers, and embedding live interactive components inside Markdown decks."
 date: 2026-11-28
-slideCount: 3
+slideCount: 5
 ---
+import BauhausSlideCanvas from '../../components/BauhausSlideCanvas';
 
 # Bauhaus Geometry in 60fps
 
-Primary forms, exposed 12-column grids, and MIT-licensed motion (**Anime.js v4** + **Motion**) compiled into a single static GitHub Pages artifact.
+Primary forms, exposed 12-column grids, and MIT-licensed motion (**Anime.js v4** + **Motion**) compiled into a single static GitHub or GitLab Pages artifact.
+
+<aside data-notes>
+Open by emphasizing that this entire presentation is a plain MDX file split at build time—zero external slide SaaS, zero CSS leaking into the blog. Press G to show the contact-sheet overview or F to go fullscreen.
+</aside>
 
 ---
 
 ## Type Is the Structural Beam
 
-Pair oversized `Space Grotesk` headlines with `JetBrains Mono` coordinates so hierarchy carries the layout without decorative boxes.
+Pair oversized `Space Grotesk` display headlines with `JetBrains Mono` coordinates so typographic scale carries the entire layout—no decorative cards or drop shadows required.
+
+- **Display:** Tight tracking (`-0.055em`), architectural weight, high contrast
+- **Body:** Generous measure (`54ch` max) for effortless room readability
+- **Metadata:** Tabular monospace for slide numbers, dates, and coordinates
+
+<aside data-notes>
+Point out that every slide inherits the site's self-hosted variable fonts and Limestone/Slate theme tokens automatically.
+</aside>
+
+---
+
+## Prairie Cantilevers Break the Box
+
+Frank Lloyd Wright anchored every house to a grounded vertical masonry hearth, then projected bold horizontal planes outward to create tension and momentum.
+
+- **Anchor:** Sticky header + vertical structural rail
+- **Project:** Full-bleed horizontal bands and asymmetrical slabs
+- **Isolate:** Each route loads only the CSS and JS it actually needs
+
+<aside data-notes>
+Connect this slide directly back to the 3D Fallingwater wireframe on the homepage—same architectural vocabulary in 2D slide form.
+</aside>
+
+---
+
+## Live Components Inside Markdown Decks
+
+Because decks compile through MDX, any slide can drop in a live React, Canvas, or Three.js island right between Markdown headings:
+
+<BauhausSlideCanvas client:visible />
+
+<aside data-notes>
+Click the Kandinsky / Dessau / Prairie presets or drag the rotation slider live during your talk to demonstrate real-time interactivity inside a static Markdown deck.
+</aside>
 
 ---
 
 ## One Repo. Zero External Services.
 
-Push to `main` → GitHub Actions runs `astro build && npx pagefind --site dist` → deployed globally for free.
+Push to `main` → CI runs `astro build && npx pagefind --site dist` → your blog, presentations, mini-games, and static search index deploy together for free.
+
+<aside data-notes>
+Wrap up by reminding the audience that printing this URL (Cmd+P) automatically expands all five slides into a clean print-ready PDF handout.
+</aside>

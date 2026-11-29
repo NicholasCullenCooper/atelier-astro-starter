@@ -1,0 +1,33 @@
+---
+title: "Swiss Grids, Optical Balance & Breaking the Box"
+description: "Why tight display tracking, exposed modular grids, and intentional cantilevers make static pages feel architectural."
+date: 2026-11-29
+gear: mdx
+tags: ["swiss-design", "typography", "architecture", "mdx"]
+---
+import SwissPosterLab from '../../components/SwissPosterLab';
+import CantileverDemo from '../../components/CantileverDemo';
+
+Most personal websites reach for drop shadows, rounded cards, and gradient borders to create hierarchy. Swiss International Style takes the opposite bet: **remove every decorative container and let mathematical proportion do all the work.**
+
+## Type as Structural Mass
+
+When a headline grows large enough—and its letter-spacing tightens to roughly `-0.04em`—individual characters stop reading as loose glyphs and fuse into a solid architectural beam. Break either the tracking or the grid alignment, and the whole poster immediately feels unsteady.
+
+Try breaking and restoring the poster below to feel the shift in real time:
+
+<SwissPosterLab client:visible />
+
+Notice how little color is actually needed once the grid locks in. A single Cherokee Red accent (`#B83A2D`) and a `1.5px` hairline rule carry more weight than a dozen shaded boxes.
+
+## Cantilevering Out of the Grid
+
+Strict Swiss grids give you clarity, but pure symmetry can feel clinical. Frank Lloyd Wright solved the same tension in physical space at Fallingwater: anchor the building to a heavy vertical masonry hearth, then project asymmetrical horizontal planes far past their supports.
+
+On the web, that translates into pairing a sticky vertical rail (like the table of contents beside this essay) with wide horizontal moments that break out of the reading column:
+
+<CantileverDemo label="Cantilever proportion study" client:visible />
+
+## Why MDX Fits This Workflow
+
+Every paragraph you just read compiled to plain, zero-JavaScript HTML at build time. Only the two interactive labs above hydrated when you scrolled to them—giving you the craft of an explorable essay with the speed and longevity of a static archive.

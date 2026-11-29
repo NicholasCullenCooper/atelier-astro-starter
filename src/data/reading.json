@@ -1,0 +1,34 @@
+[
+  {
+    "id": "cameras-and-lenses",
+    "date": "2026-11-28",
+    "title": "Cameras and Lenses",
+    "url": "https://ciechanow.ski/cameras-and-lenses/",
+    "author": "Bartosz Ciechanowski",
+    "comment": "Try guessing what the background will look like before moving the aperture slider."
+  },
+  {
+    "id": "seeing-the-program",
+    "date": "2026-11-25",
+    "title": "Learnable Programming",
+    "url": "https://worrydream.com/LearnableProgramming/",
+    "author": "Bret Victor",
+    "comment": ""
+  },
+  {
+    "id": "digital-garden",
+    "date": "2026-11-21",
+    "title": "A Brief History & Ethos of the Digital Garden",
+    "url": "https://maggieappleton.com/garden-history",
+    "author": "Maggie Appleton",
+    "comment": ""
+  },
+  {
+    "id": "reader-owned",
+    "date": "2026-11-18",
+    "title": "Local-first software",
+    "url": "https://www.inkandswitch.com/essay/local-first/",
+    "author": "Ink & Switch",
+    "comment": "A question to keep: if the service disappeared tomorrow, could I still use my work?"
+  }
+]

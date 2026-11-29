@@ -1,0 +1,10 @@
+---
+import CollectionIndex from '../../components/CollectionIndex.astro';
+import { games } from '../../data/games';
+import { sitePath } from '../../lib/site';
+
+const entries = games.map(game => ({
+  ...game, href: sitePath('games/' + game.slug), meta: game.genre, action: 'Play game', transitionName: `game-title-${game.slug}`,
+}));
+---
+<CollectionIndex title="Games" description="Small games to play in your browser." {entries} />

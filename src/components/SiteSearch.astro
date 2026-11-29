@@ -1,0 +1,251 @@
+---
+import { sitePath } from '../lib/site';
+const pagefindUrl = sitePath('pagefind/pagefind.js').replace(/\/$/, '');
+---
+<site-search data-pagefind-url={pagefindUrl}>
+  <dialog class="search-dialog" aria-label="Search site">
+    <div class="search-head">
+      <label class="font-mono-arch search-prefix" for="site-search-input">Search</label>
+      <input
+        id="site-search-input"
+        type="search"
+        placeholder="Search essays, slides, games, notes…"
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <button type="button" class="search-close font-mono-arch" data-close aria-label="Close search">ESC</button>
+    </div>
+    <p class="search-status font-mono-arch" role="status"></p>
+    <ul class="search-results" aria-label="Search results"></ul>
+  </dialog>
+</site-search>
+
+<script>
+  interface PagefindResult {
+    id: string;
+    data: () => Promise<{ url: string; excerpt: string; meta?: { title?: string } }>;
+  }
+  interface PagefindModule {
+    init?: () => Promise<void>;
+    search: (query: string) => Promise<{ results: PagefindResult[] }>;
+  }
+
+  class SiteSearch extends HTMLElement {
+    private controller?: AbortController;
+    private pagefind: PagefindModule | null = null;
+    private loadFailed = false;
+    private timer?: number;
+
+    connectedCallback() {
+      const dialog = this.querySelector<HTMLDialogElement>('dialog');
+      const input = this.querySelector<HTMLInputElement>('#site-search-input');
+      const status = this.querySelector<HTMLElement>('.search-status');
+      const list = this.querySelector<HTMLUListElement>('.search-results');
+      const closeBtn = this.querySelector<HTMLButtonElement>('[data-close]');
+      if (!dialog || !input || !status || !list || !closeBtn) return;
+
+      this.controller?.abort();
+      this.controller = new AbortController();
+      const { signal } = this.controller;
+      const pagefindUrl = this.dataset.pagefindUrl || '/pagefind/pagefind.js';
+
+      const ensurePagefind = async () => {
+        if (this.pagefind || this.loadFailed) return this.pagefind;
+        try {
+          const mod: PagefindModule = await import(/* @vite-ignore */ pagefindUrl);
+          if (typeof mod.init === 'function') await mod.init();
+          this.pagefind = mod;
+          return mod;
+        } catch {
+          this.loadFailed = true;
+          status.textContent = 'Search index is built during production build. Run "npm run build && npm run preview" to test locally.';
+          return null;
+        }
+      };
+
+      const openDialog = () => {
+        if (!dialog.open) dialog.showModal();
+        input.focus();
+        input.select();
+        void ensurePagefind();
+      };
+
+      const closeDialog = () => {
+        if (dialog.open) dialog.close();
+      };
+
+      const runSearch = async (raw: string) => {
+        const query = raw.trim();
+        if (!query) {
+          list.innerHTML = '';
+          status.textContent = this.loadFailed
+            ? 'Search index is built during production build. Run "npm run build && npm run preview" to test locally.'
+            : 'Type to search across all static pages.';
+          return;
+        }
+        const pf = await ensurePagefind();
+        if (!pf) return;
+        status.textContent = 'Searching…';
+        const { results } = await pf.search(query);
+        const top = await Promise.all(results.slice(0, 8).map((r) => r.data()));
+        if (input.value.trim() !== query) return;
+
+        if (!top.length) {
+          list.innerHTML = '';
+          status.textContent = `No matches for “${query}”.`;
+          return;
+        }
+
+        status.textContent = `${results.length} ${results.length === 1 ? 'result' : 'results'}`;
+        list.innerHTML = top
+          .map((item) => {
+            const title = (item.meta?.title || item.url).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
+            return `<li><a href="${item.url}" class="search-hit"><strong class="font-display">${title}</strong><span class="search-excerpt">${item.excerpt}</span><span class="search-url font-mono-arch">${item.url}</span></a></li>`;
+          })
+          .join('');
+      };
+
+      document.addEventListener(
+        'click',
+        (event) => {
+          if (!(event.target instanceof Element)) return;
+          if (event.target.closest('#searchToggle')) openDialog();
+        },
+        { signal }
+      );
+
+      document.addEventListener(
+        'keydown',
+        (event) => {
+          if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+            event.preventDefault();
+            if (dialog.open) closeDialog();
+            else openDialog();
+          }
+        },
+        { signal }
+      );
+
+      closeBtn.addEventListener('click', closeDialog, { signal });
+      dialog.addEventListener(
+        'click',
+        (event) => {
+          if (event.target === dialog) closeDialog();
+        },
+        { signal }
+      );
+
+      list.addEventListener(
+        'click',
+        (event) => {
+          if (event.target instanceof Element && event.target.closest('a')) closeDialog();
+        },
+        { signal }
+      );
+
+      input.addEventListener(
+        'input',
+        () => {
+          window.clearTimeout(this.timer);
+          this.timer = window.setTimeout(() => void runSearch(input.value), 120);
+        },
+        { signal }
+      );
+
+      status.textContent = 'Type to search across all static pages.';
+    }
+
+    disconnectedCallback() {
+      window.clearTimeout(this.timer);
+      this.controller?.abort();
+    }
+  }
+
+  if (!customElements.get('site-search')) {
+    customElements.define('site-search', SiteSearch);
+  }
+</script>
+
+<style>
+  .search-dialog {
+    width: min(40rem, calc(100vw - 2rem));
+    margin: 10vh auto auto;
+    padding: 0;
+    background: var(--bg);
+    color: var(--ink);
+    border: 1.5px solid var(--hair-strong);
+  }
+  .search-dialog::backdrop {
+    background: rgba(18, 19, 18, 0.72);
+  }
+  .search-head {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.9rem 1.1rem;
+    border-bottom: 1.5px solid var(--hair-strong);
+  }
+  .search-prefix {
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    color: var(--red);
+    font-weight: 600;
+  }
+  .search-head input {
+    flex: 1;
+    min-width: 0;
+    background: transparent;
+    border: 0;
+    outline: none;
+    color: var(--ink);
+    font: 500 1rem 'Space Grotesk', sans-serif;
+  }
+  .search-close {
+    font-size: 0.7rem;
+    border: 1px solid var(--hair);
+    padding: 0.25rem 0.5rem;
+  }
+  .search-status {
+    margin: 0;
+    padding: 0.65rem 1.1rem;
+    font-size: 0.74rem;
+    color: var(--mute);
+    border-bottom: 1px solid var(--hair);
+  }
+  .search-results {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: 55vh;
+    overflow-y: auto;
+  }
+  .search-results :global(.search-hit) {
+    display: grid;
+    gap: 0.25rem;
+    padding: 0.9rem 1.1rem;
+    border-bottom: 1px solid var(--hair);
+    color: var(--ink);
+    text-decoration: none;
+  }
+  .search-results :global(.search-hit:hover) {
+    background: var(--bg-elev);
+  }
+  .search-results :global(.search-hit strong) {
+    font-size: 1.05rem;
+    letter-spacing: -0.02em;
+  }
+  .search-results :global(.search-excerpt) {
+    font-size: 0.88rem;
+    color: var(--ink-soft);
+    line-height: 1.45;
+  }
+  .search-results :global(.search-excerpt mark) {
+    background: transparent;
+    color: var(--red);
+    font-weight: 600;
+  }
+  .search-results :global(.search-url) {
+    font-size: 0.72rem;
+    color: var(--blue);
+  }
+</style>

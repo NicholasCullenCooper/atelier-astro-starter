@@ -1,0 +1,12 @@
+---
+import { getCollection } from 'astro:content';
+import CollectionIndex from '../../components/CollectionIndex.astro';
+import { sitePath } from '../../lib/site';
+
+const decks = (await getCollection('slides')).sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf());
+const entries = decks.map(({ id, data }) => ({
+  title: data.title, href: sitePath('slides/' + id), description: data.description,
+  meta: data.slideCount + (data.slideCount === 1 ? ' slide' : ' slides'), action: 'Open deck',
+}));
+---
+<CollectionIndex title="Slides" description="Presentations you can step through at your own pace." {entries} />

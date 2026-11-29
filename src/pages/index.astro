@@ -1,65 +1,84 @@
 ---
 import { getCollection } from 'astro:content';
 import BaseLayout from '../layouts/BaseLayout.astro';
+import BlueprintHouse from '../components/BlueprintHouse.astro';
+import { sitePath } from '../lib/site';
+import { games } from '../data/games';
 
 const posts = await getCollection('blog');
 const decks = await getCollection('slides');
 ---
 <BaseLayout title="ATELIER // 01 — Architectural Personal Site">
-  <section class="border-b-[1.5px] py-14" style="border-color:var(--hair-strong);">
-    <h1 class="hero-headline font-display m-0 text-[clamp(44px,7.5vw,108px)] leading-[0.94] font-bold tracking-[-0.04em] uppercase">
-      FORM FOLLOWS FUNCTION. <span style="color:var(--red);">PLAY</span> FOLLOWS FORM.
-    </h1>
-    <p class="mt-6 max-w-2xl text-lg" style="color:var(--ink-soft);">
-      An all-MIT static studio uniting essays, kinetic slide decks, and browser mini-games on GitHub or GitLab Pages.
-    </p>
+  <section class="pt-8 pb-6">
+    <div class="hero-top">
+      <h1 class="hero-headline font-display m-0 text-[clamp(36px,5.4vw,76px)] leading-[0.95] font-bold tracking-[-0.04em] uppercase">
+        FORM FOLLOWS FUNCTION. <span style="color:var(--red);">PLAY</span> FOLLOWS FORM.
+      </h1>
+      <p class="hero-sub">
+        Explore the residence room by room—or switch between Exploded, Assembled, and Blueprint wireframe views.
+      </p>
+    </div>
+
+    <BlueprintHouse blogCount={posts.length} slideCount={decks.length} gameCount={games.length} />
   </section>
 
-  <section class="py-12">
-    <div class="font-mono-arch mb-4 text-xs font-semibold" style="color:var(--red);">01 / ESSAYS &amp; MDX</div>
-    {posts.map((post) => (
-      <a
-        href={`/blog/${post.id}`}
-        class="flex items-baseline justify-between border-b py-5 no-underline"
-        style="border-color:var(--hair);color:var(--ink);"
-      >
-        <span class="font-display text-2xl font-bold">{post.data.title}</span>
-        <span class="font-mono-arch text-xs uppercase" style="color:var(--red);">{post.data.gear}</span>
-      </a>
-    ))}
-  </section>
+  <div class="home-index">
+    <section class="py-12">
+      <div class="font-mono-arch mb-4 text-xs font-semibold" style="color:var(--red);"><a class="section-link" href={sitePath('blog')}>Blog →</a></div>
+      {posts.map((post) => (
+        <a
+          href={sitePath('blog/' + post.id)}
+          class="flex items-baseline justify-between border-b py-5 no-underline"
+          style="border-color:var(--hair);color:var(--ink);"
+        >
+          <span>
+            <span class="font-display text-2xl font-bold" transition:name={`blog-title-${post.id}`}>{post.data.title}</span>
+            <span class="entry-summary">{post.data.description}</span>
+          </span>
+          <span class="font-mono-arch text-xs uppercase" style="color:var(--red);">Read essay →</span>
+        </a>
+      ))}
+    </section>
 
-  <section class="py-8">
-    <div class="font-mono-arch mb-4 text-xs font-semibold" style="color:var(--blue);">02 / SLIDE DECKS</div>
-    {decks.map((deck) => (
-      <a
-        href={`/slides/${deck.id}`}
-        class="flex items-baseline justify-between border-b py-5 no-underline"
-        style="border-color:var(--hair);color:var(--ink);"
-      >
-        <span class="font-display text-2xl font-bold">{deck.data.title}</span>
-        <span class="font-mono-arch text-xs" style="color:var(--blue);">{deck.data.slideCount} SLIDES</span>
-      </a>
-    ))}
-  </section>
+    <section class="py-8">
+      <div class="font-mono-arch mb-4 text-xs font-semibold" style="color:var(--blue);"><a class="section-link" href={sitePath('slides')}>Slides →</a></div>
+      {decks.map((deck) => (
+        <a
+          href={sitePath('slides/' + deck.id)}
+          class="flex items-baseline justify-between border-b py-5 no-underline"
+          style="border-color:var(--hair);color:var(--ink);"
+        >
+          <span>
+            <span class="font-display text-2xl font-bold">{deck.data.title}</span>
+            <span class="entry-summary">{deck.data.description}</span>
+          </span>
+          <span class="font-mono-arch text-xs" style="color:var(--blue);">{deck.data.slideCount} SLIDES</span>
+        </a>
+      ))}
+    </section>
 
-  <section class="py-8">
-    <div class="font-mono-arch mb-4 text-xs font-semibold" style="color:var(--ochre);">03 / STATIC ARCADE</div>
-    <a
-      href="/games/cantilever"
-      class="flex items-baseline justify-between border-b py-5 no-underline"
-      style="border-color:var(--hair);color:var(--ink);"
-    >
-      <span class="font-display text-2xl font-bold">Cantilever (Canvas Mini-Game)</span>
-      <span class="font-mono-arch text-xs" style="color:var(--ochre);">PLAY →</span>
-    </a>
-  </section>
+    <section class="py-8">
+      <div class="font-mono-arch mb-4 text-xs font-semibold" style="color:var(--ochre);"><a class="section-link" href={sitePath('games')}>Games →</a></div>
+      {games.map(game => (
+        <a href={sitePath('games/' + game.slug)} class="flex items-baseline justify-between border-b py-5 no-underline" style="border-color:var(--hair);color:var(--ink);">
+          <span>
+            <span class="font-display text-2xl font-bold" transition:name={`game-title-${game.slug}`}>{game.title}</span>
+            <span class="entry-summary">{game.description}</span>
+          </span>
+          <span class="font-mono-arch text-xs" style="color:var(--ochre);">PLAY →</span>
+        </a>
+      ))}
+    </section>
+  </div>
 
   <script>
     import { animate, stagger, text } from 'animejs';
 
-    const el = document.querySelector('.hero-headline');
-    if (el) {
+    function runHeroAnimation() {
+      if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      const el = document.querySelector<HTMLElement>('.hero-headline');
+      if (!el || el.dataset.splitDone === 'true') return;
+      el.dataset.splitDone = 'true';
       const { words } = text.split(el, { words: { wrap: 'clip' } });
       animate(words, {
         y: ['100%', '0%'],
@@ -68,5 +87,58 @@ const decks = await getCollection('slides');
         delay: stagger(45),
       });
     }
+
+    document.addEventListener('astro:page-load', runHeroAnimation);
   </script>
 </BaseLayout>
+
+<style>
+  .hero-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 1.5rem 3rem;
+    flex-wrap: wrap;
+  }
+  .hero-sub {
+    max-width: 36ch;
+    font-size: 0.96rem;
+    line-height: 1.5;
+    color: var(--ink-soft);
+    margin: 0;
+  }
+  .entry-summary { display: none; }
+
+  @media (min-width: 64rem) {
+    .home-index {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      padding-block: 2rem;
+      border-top: 1.5px solid var(--hair-strong);
+      margin-top: 2rem;
+    }
+    .home-index section { padding: 0 clamp(1.25rem, 2.3vw, 2rem); }
+    .home-index section:first-child { padding-left: 0; }
+    .home-index section:last-child { padding-right: 0; }
+    .home-index section + section { border-left: 1px solid var(--hair); }
+    .home-index section > a {
+      display: grid;
+      gap: .8rem;
+      padding-block: 1rem;
+      border-top: 1px solid var(--hair);
+      border-bottom: 0;
+    }
+    .home-index a:hover .font-display, .home-index a:focus-visible .font-display {
+      text-decoration: underline;
+      text-underline-offset: .15em;
+    }
+    .entry-summary {
+      display: block;
+      max-width: 42ch;
+      margin-top: .5rem;
+      font-size: .95rem;
+      line-height: 1.5;
+      color: var(--ink-soft);
+    }
+  }
+</style>

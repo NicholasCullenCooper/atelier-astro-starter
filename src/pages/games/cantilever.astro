@@ -1,7 +1,9 @@
 ---
 import GameLayout from '../../layouts/GameLayout.astro';
 import CantileverGame from '../../components/CantileverGame';
+import { games } from '../../data/games';
+const game = games.find(({ slug }) => slug === 'cantilever')!;
 ---
-<GameLayout title="Cantilever" description="Bauhaus architectural beam-stacking mini-game on HTML5 Canvas.">
+<GameLayout title={game.title} description={game.description} slug={game.slug}>
   <CantileverGame client:load />
 </GameLayout>

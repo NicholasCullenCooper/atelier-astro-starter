@@ -1,0 +1,73 @@
+---
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import SectionHeading from '../../components/SectionHeading.astro';
+const description = 'Setup guides and the parts worth bookmarking.';
+---
+<BaseLayout title="Resources · Atelier" {description}>
+  <SectionHeading title="Resources" {description} />
+  <resource-directory>
+    <div class="directory">
+      <aside class="directory-tools" aria-label="Find a resource" hidden>
+        <label class="eyebrow" for="find">Find a task</label>
+        <div class="search-box"><input type="search" id="find" placeholder="Try “slides” or “Python”…" autocomplete="off" aria-controls="entries"></div>
+        <div class="subject-filter" role="group" aria-label="Filter by subject"><button type="button" data-subject="All" aria-pressed="true">All resources</button><button type="button" data-subject="Websites" aria-pressed="false">Websites</button><button type="button" data-subject="Presentations" aria-pressed="false">Presentations</button><button type="button" data-subject="Python" aria-pressed="false">Python</button></div>
+        <button class="small-link" type="button" id="reset" hidden>Clear filters</button>
+      </aside>
+      <section class="entries" id="entries" aria-label="Resource index">
+        <div class="index-head"><span class="count" role="status" id="count">5 resources</span></div>
+        <article class="resource" data-category="Websites" id="static-search">
+          <div class="entry-head"><a class="entry-title" href="https://pagefind.app/docs/">Add search to a static site</a><span class="provider">Pagefind</span></div>
+          <details><summary>Setup note</summary><div class="resource-note"><p>Run the indexer against the finished HTML. If the index builds but there’s nowhere to type a query, the missing step is adding the search UI.</p><a class="ink-link" href="https://pagefind.app/docs/">Open quick start</a></div></details>
+        </article>
+        <article class="resource" data-category="Presentations" data-keywords="slides slideshow revealjs" id="browser-slides">
+          <div class="entry-head"><a class="entry-title" href="https://revealjs.com/installation/">Build a browser slide deck</a><span class="provider">reveal.js</span></div>
+          <details><summary>Setup note</summary><div class="resource-note"><p>Start in <strong>Basic Setup</strong>. Open the example deck and change the first slide. That’s enough to see how a local deck behaves before choosing plugins or a theme.</p><a class="ink-link" href="https://revealjs.com/installation/">Open installation guide</a></div></details>
+        </article>
+        <article class="resource" data-category="Websites" id="content-collection">
+          <div class="entry-head"><a class="entry-title" href="https://docs.astro.build/en/guides/content-collections/">Collect Markdown entries in Astro</a><span class="provider">Astro</span></div>
+          <details><summary>Setup note</summary><div class="resource-note"><p>Use a build-time collection for a folder of notes. Start with a title and date, then render two entries before adding more fields to the schema.</p><a class="ink-link" href="https://docs.astro.build/en/guides/content-collections/">Open collections guide</a></div></details>
+        </article>
+        <article class="resource" data-category="Python" id="python-project">
+          <div class="entry-head"><a class="entry-title" href="https://docs.astral.sh/uv/guides/projects/">Start a Python project</a><span class="provider">uv</span></div>
+          <details><summary>Setup note</summary><div class="resource-note"><p>Start at <strong>Creating a new project</strong>. Come back to <strong>Project structure</strong> when you’re deciding what to commit and what belongs only on your machine.</p><a class="ink-link" href="https://docs.astral.sh/uv/guides/projects/">Open project guide</a></div></details>
+        </article>
+        <article class="resource" data-category="Presentations" id="slide-markup">
+          <div class="entry-head"><a class="entry-title" href="https://revealjs.com/markup/">Nest a detour inside a slide deck</a><span class="provider">reveal.js</span></div>
+          <details><summary>Setup note</summary><div class="resource-note"><p>Use horizontal slides for the main argument and a vertical stack for an optional example. Try one detour and check that you can find your way back during a talk.</p><a class="ink-link" href="https://revealjs.com/markup/">Open markup guide</a></div></details>
+        </article>
+        <p id="no-matches" hidden>No resources match. Try a different word or clear the filters.</p>
+      </section>
+    </div>
+    <p class="sr-only" role="status" id="copy-status"></p>
+  </resource-directory>
+</BaseLayout>
+<script>
+  import '../../scripts/resources.js';
+</script>
+<style>
+  resource-directory { display: block; }
+  .directory { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, 3fr); gap: clamp(1.5rem, 5vw, 5rem); padding-top: 1.5rem; }
+  .directory-tools[hidden] + .entries { grid-column: 1 / -1; }
+  .eyebrow, .provider, .count { font: .78rem 'JetBrains Mono', monospace; color: var(--mute); }
+  .search-box input { width: 100%; padding: .6rem .15rem; margin: .25rem 0 .75rem; border-bottom: 1px solid var(--hair-strong); }
+  .subject-filter { display: flex; flex-direction: column; align-items: start; gap: .15rem; }
+  .subject-filter button { padding: .35rem .7rem; border-left: 2px solid transparent; font-size: .88rem; }
+  .subject-filter button[aria-pressed="true"] { border-color: var(--blue); background: var(--bg-elev); color: var(--ink); font-weight: 600; }
+  #reset, :global(.copy-note), .ink-link { color: var(--blue); font-size: .85rem; text-decoration: underline; text-underline-offset: .2em; }
+  #reset { margin-top: .7rem; }
+  .index-head { padding-bottom: .6rem; border-bottom: 1px solid var(--hair); }
+  .resource { padding-block: 1rem; border-bottom: 1px solid var(--hair); scroll-margin-top: 7rem; }
+  .entry-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .25rem 1rem; }
+  .entry-title { font: 700 clamp(1.25rem, 2.1vw, 1.7rem)/1.18 'Space Grotesk', sans-serif; letter-spacing: -.035em; }
+  .entry-title:hover { text-decoration: underline; }
+  summary { color: var(--blue); font-size: .85rem; margin-top: .45rem; width: fit-content; }
+  .resource-note { color: var(--ink-soft); margin: .65rem 0 .2rem; border-left: 2px solid var(--blue); padding-left: 1rem; max-width: 65ch; }
+  .resource-note p { margin-bottom: .4rem; }
+  :global(.copy-note), :global(.copy-manual) { display: block; margin-top: .4rem; }
+  :global(.copy-manual) { width: 100%; border: 1px solid var(--hair); padding: .3rem; }
+  #no-matches { padding: 1.5rem 0; }
+  @media (max-width: 44rem) {
+    .directory { grid-template-columns: 1fr; }
+    .subject-filter { flex-direction: row; flex-wrap: wrap; }
+  }
+</style>

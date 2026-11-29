@@ -1,6 +1,8 @@
 import { useState } from 'react';
 
-export default function CantileverDemo() {
+export default function CantileverDemo({
+  label = 'Cantilever study',
+}: { label?: string }) {
   const [cols, setCols] = useState(6);
   const [cantilever, setCantilever] = useState(68);
   const beamW = 140 + (cantilever / 100) * 320;
@@ -11,7 +13,7 @@ export default function CantileverDemo() {
       style={{ borderTopColor: 'var(--red)', borderBottomColor: 'var(--hair-strong)', background: 'var(--bg-elev)' }}
     >
       <div className="font-mono-arch mb-3 flex justify-between text-[11px] font-semibold" style={{ color: 'var(--red)' }}>
-        <span>LIVE MDX ISLAND // &lt;CantileverDemo client:visible /&gt;</span>
+        <span>{label}</span>
         <span>SPAN {Math.round(beamW)}PX</span>
       </div>
 

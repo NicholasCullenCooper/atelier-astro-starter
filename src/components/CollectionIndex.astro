@@ -1,0 +1,23 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import SectionHeading from './SectionHeading.astro';
+
+interface Entry { title: string; href: string; description: string; meta: string; action: string; transitionName?: string; }
+interface Props { title: string; description: string; entries: Entry[]; }
+const { title, description, entries } = Astro.props;
+---
+<BaseLayout title={title + ' · Atelier'} description={description}>
+  <SectionHeading {title} {description} />
+  <ul class="collection-list">
+    {entries.map(entry => <li>
+      <a href={entry.href} class="collection-row">
+        <span class="entry-meta font-mono-arch">{entry.meta}</span>
+        <span>
+          <strong class="entry-name font-display" transition:name={entry.transitionName}>{entry.title}</strong>
+          <span class="entry-detail">{entry.description}</span>
+        </span>
+        <span class="row-action font-mono-arch">{entry.action} →</span>
+      </a>
+    </li>)}
+  </ul>
+</BaseLayout>

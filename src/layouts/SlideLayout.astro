@@ -1,38 +1,528 @@
 ---
-import '../styles/global.css';
-
-interface Props {
-  title: string;
-}
-const { title } = Astro.props;
+import BaseLayout from './BaseLayout.astro';
+interface Props { title: string; description: string; transitionName?: string; }
+const { title, description, transitionName } = Astro.props;
 ---
-<!doctype html>
-<html lang="en" data-theme="limestone">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>{title} // DECK</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=JetBrains+Mono:wght@500&family=Space+Grotesk:wght@700&display=swap"
-      rel="stylesheet"
-    />
-  </head>
-  <body class="flex min-h-screen flex-col justify-between p-[clamp(20px,4vw,56px)]">
-    <header class="font-mono-arch flex items-center justify-between border-b pb-3 text-xs" style="border-color:var(--hair-strong);">
-      <a href="/" class="no-underline" style="color:var(--red);">← EXIT DECK</a>
-      <span>{title.toUpperCase()}</span>
-      <span>ISOLATED SLIDE ROUTE</span>
-    </header>
+<BaseLayout title={title + ' · Slides · Atelier'} {description} itemTitle={title}>
+  <slide-viewer aria-label={title} data-deck-title={title} data-transition-name={transitionName}>
+    <div class="deck-frame">
+      <div class="deck-pages"><slot /></div>
+    </div>
+    <div class="deck-ruler" hidden aria-hidden="true">
+      <div class="deck-ruler-fill"></div>
+    </div>
+    <aside class="deck-notes" hidden aria-live="polite">
+      <span class="notes-label font-mono-arch">SPEAKER NOTES</span>
+      <div class="notes-body"></div>
+    </aside>
+    <nav class="deck-controls" hidden aria-label="Slide controls">
+      <div class="deck-meta">
+        <span class="slide-count font-mono-arch" aria-live="polite" aria-atomic="true"></span>
+        <div class="slide-pips font-mono-arch" role="tablist" aria-label="Jump to slide"></div>
+      </div>
+      <div class="deck-actions">
+        <button type="button" class="font-mono-arch" data-notes-toggle aria-pressed="false" title="Toggle speaker notes (S)">Notes [S]</button>
+        <button type="button" class="font-mono-arch" data-overview aria-pressed="false" title="Toggle contact-sheet overview (G)">Overview [G]</button>
+        <button type="button" class="font-mono-arch" data-present aria-pressed="false" title="Toggle fullscreen presentation mode (F)">Present [F]</button>
+        <button type="button" data-previous>← Previous</button>
+        <button type="button" data-next>Next →</button>
+      </div>
+    </nav>
+    <p class="deck-shortcuts font-mono-arch" hidden aria-hidden="true">
+      SHORTCUTS // ← → STEP · F FULLSCREEN PRESENT · G OVERVIEW · S NOTES · SWIPE ON TOUCH
+    </p>
+  </slide-viewer>
+</BaseLayout>
 
-    <main class="mx-auto my-auto w-full max-w-4xl py-12">
-      <slot />
-    </main>
+<script>
+  import { animate, stagger } from 'animejs';
 
-    <footer class="font-mono-arch flex justify-between border-t pt-3 text-[11px]" style="border-color:var(--hair);color:var(--mute);">
-      <span>ATELIER // SLIDES</span>
-      <span>ZERO-LEAKAGE LAYOUT</span>
-    </footer>
-  </body>
-</html>
+  class SlideViewer extends HTMLElement {
+    private controller?: AbortController;
+
+    connectedCallback() {
+      const slides = [...this.querySelectorAll<HTMLElement>('.deck-slide')];
+      if (!slides.length) return;
+      const pagesWrap = this.querySelector<HTMLElement>('.deck-pages')!;
+      const controls = this.querySelector<HTMLElement>('.deck-controls')!;
+      const shortcuts = this.querySelector<HTMLElement>('.deck-shortcuts')!;
+      const ruler = this.querySelector<HTMLElement>('.deck-ruler')!;
+      const rulerFill = this.querySelector<HTMLElement>('.deck-ruler-fill')!;
+      const notesDrawer = this.querySelector<HTMLElement>('.deck-notes')!;
+      const notesBody = this.querySelector<HTMLElement>('.notes-body')!;
+      const count = this.querySelector<HTMLElement>('.slide-count')!;
+      const pipsWrap = this.querySelector<HTMLElement>('.slide-pips')!;
+      const notesBtn = this.querySelector<HTMLButtonElement>('[data-notes-toggle]')!;
+      const overviewBtn = this.querySelector<HTMLButtonElement>('[data-overview]')!;
+      const presentBtn = this.querySelector<HTMLButtonElement>('[data-present]')!;
+      const previous = this.querySelector<HTMLButtonElement>('[data-previous]')!;
+      const next = this.querySelector<HTMLButtonElement>('[data-next]')!;
+
+      this.controller?.abort();
+      const controller = new AbortController();
+      this.controller = controller;
+      const { signal } = controller;
+
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      let current = 0;
+      let overview = false;
+      let notesOpen = false;
+      let presenting = false;
+
+      // Extract optional <aside data-notes> from each slide so they stay out of the main stage
+      const slideNotes = slides.map((slide) => {
+        const noteEl = slide.querySelector<HTMLElement>('aside[data-notes]');
+        const html = noteEl ? noteEl.innerHTML.trim() : '';
+        if (noteEl) noteEl.hidden = true;
+        return html;
+      });
+
+      // Build clickable slide index pips
+      pipsWrap.innerHTML = '';
+      const pips = slides.map((slide, i) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'slide-pip';
+        btn.textContent = String(i + 1).padStart(2, '0');
+        btn.setAttribute('aria-label', `Go to slide ${i + 1}`);
+        btn.addEventListener('click', () => {
+          setOverview(false);
+          show(i, true);
+        }, { signal });
+        pipsWrap.append(btn);
+
+        slide.dataset.slideIndex = `${String(i + 1).padStart(2, '0')} / ${String(slides.length).padStart(2, '0')}`;
+        slide.addEventListener('click', () => {
+          if (!overview) return;
+          setOverview(false);
+          show(i, true);
+        }, { signal });
+        return btn;
+      });
+
+      const animateSlideIn = (slide: HTMLElement) => {
+        if (reducedMotion || overview) return;
+        const targets = [...slide.children].filter((el) => !el.matches('aside[data-notes]'));
+        if (!targets.length) return;
+        animate(targets, {
+          opacity: [0, 1],
+          y: [14, 0],
+          duration: 380,
+          ease: 'out(4)',
+          delay: stagger(45),
+        });
+      };
+
+      const renderNotes = () => {
+        notesDrawer.hidden = !notesOpen;
+        notesBtn.setAttribute('aria-pressed', String(notesOpen));
+        notesBtn.textContent = notesOpen ? 'Hide Notes [S]' : 'Notes [S]';
+        const html = slideNotes[current];
+        notesBody.innerHTML = html || '<p class="notes-empty">No speaker notes for this slide.</p>';
+      };
+
+      const setOverview = (active: boolean) => {
+        overview = active;
+        this.classList.toggle('is-overview', overview);
+        overviewBtn.setAttribute('aria-pressed', String(overview));
+        overviewBtn.textContent = overview ? 'Close [G]' : 'Overview [G]';
+        slides.forEach((slide, i) => {
+          slide.hidden = overview ? false : current !== i;
+          slide.classList.toggle('is-current', i === current);
+          if (overview) slide.setAttribute('tabindex', '0');
+          else slide.removeAttribute('tabindex');
+        });
+      };
+
+      const applyPresentState = (active: boolean) => {
+        presenting = active;
+        this.classList.toggle('is-presenting', presenting);
+        presentBtn.setAttribute('aria-pressed', String(presenting));
+        presentBtn.textContent = presenting ? 'Exit [F]' : 'Present [F]';
+        document.body.style.overflow = presenting ? 'hidden' : '';
+      };
+
+      const setPresent = async (active: boolean) => {
+        if (active) {
+          applyPresentState(true);
+          try {
+            if (!document.fullscreenElement && this.requestFullscreen) {
+              await this.requestFullscreen();
+            }
+          } catch {
+            // Fixed fullscreen overlay remains active as fallback
+          }
+        } else {
+          applyPresentState(false);
+          try {
+            if (document.fullscreenElement === this && document.exitFullscreen) {
+              await document.exitFullscreen();
+            }
+          } catch {}
+        }
+      };
+
+      document.addEventListener('fullscreenchange', () => {
+        if (!document.fullscreenElement && presenting) {
+          applyPresentState(false);
+        }
+      }, { signal });
+
+      const show = (index: number, updateUrl = false, shouldAnimate = true) => {
+        current = Math.max(0, Math.min(slides.length - 1, index));
+        if (!overview) {
+          slides.forEach((slide, i) => {
+            slide.hidden = current !== i;
+            slide.classList.toggle('is-current', current === i);
+            slide.scrollTop = 0;
+          });
+        } else {
+          slides.forEach((slide, i) => slide.classList.toggle('is-current', current === i));
+        }
+        if (updateUrl) history.replaceState(history.state, '', '#' + slides[current].id);
+        count.textContent = `Slide ${current + 1} of ${slides.length}`;
+        rulerFill.style.width = `${((current + 1) / slides.length) * 100}%`;
+        pips.forEach((pip, i) => pip.setAttribute('aria-current', i === current ? 'true' : 'false'));
+        previous.disabled = current === 0;
+        next.disabled = current === slides.length - 1;
+        renderNotes();
+        if (shouldAnimate) animateSlideIn(slides[current]);
+      };
+
+      const showFromHash = (shouldAnimate = false) => {
+        const target = document.getElementById(location.hash.slice(1));
+        const idx = slides.findIndex(slide => slide === target || slide.contains(target));
+        show(idx >= 0 ? idx : 0, false, shouldAnimate);
+      };
+
+      previous.addEventListener('click', () => { setOverview(false); show(current - 1, true); }, { signal });
+      next.addEventListener('click', () => { setOverview(false); show(current + 1, true); }, { signal });
+      notesBtn.addEventListener('click', () => { notesOpen = !notesOpen; renderNotes(); }, { signal });
+      overviewBtn.addEventListener('click', () => setOverview(!overview), { signal });
+      presentBtn.addEventListener('click', () => void setPresent(!presenting), { signal });
+      window.addEventListener('hashchange', () => showFromHash(true), { signal });
+
+      // Touch swipe navigation (ignoring interactive controls/sliders)
+      let swipeStartX = 0;
+      let swipeStartY = 0;
+      let swipeEligible = false;
+      pagesWrap.addEventListener('pointerdown', (e) => {
+        if (e.pointerType !== 'touch' || overview) return;
+        if (e.target instanceof Element && e.target.closest('input, button, a, [role=slider]')) return;
+        swipeEligible = true;
+        swipeStartX = e.clientX;
+        swipeStartY = e.clientY;
+      }, { signal });
+      pagesWrap.addEventListener('pointerup', (e) => {
+        if (!swipeEligible) return;
+        swipeEligible = false;
+        const dx = e.clientX - swipeStartX;
+        const dy = e.clientY - swipeStartY;
+        if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+          show(current + (dx < 0 ? 1 : -1), true);
+        }
+      }, { signal });
+
+      document.addEventListener('keydown', event => {
+        if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+        if (event.target instanceof Element && event.target.closest('input, textarea, select, [contenteditable=true], [role=slider], video, audio, dialog[open]')) return;
+        const k = event.key.toLowerCase();
+        if (k === 'g') {
+          event.preventDefault();
+          setOverview(!overview);
+          return;
+        }
+        if (k === 's') {
+          event.preventDefault();
+          notesOpen = !notesOpen;
+          renderNotes();
+          return;
+        }
+        if (k === 'f') {
+          event.preventDefault();
+          void setPresent(!presenting);
+          return;
+        }
+        if (event.key === 'Escape') {
+          if (overview) { event.preventDefault(); setOverview(false); return; }
+          if (presenting) { event.preventDefault(); void setPresent(false); return; }
+        }
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== ' ') return;
+        if (event.key === ' ' && !presenting) return;
+        event.preventDefault();
+        if (overview) setOverview(false);
+        show(current + (event.key === 'ArrowLeft' ? -1 : 1), true);
+      }, { signal });
+
+      showFromHash(true);
+      ruler.hidden = false;
+      controls.hidden = false;
+      shortcuts.hidden = false;
+    }
+
+    disconnectedCallback() {
+      document.body.style.overflow = '';
+      this.controller?.abort();
+    }
+  }
+
+  if (!customElements.get('slide-viewer')) {
+    customElements.define('slide-viewer', SlideViewer);
+  }
+</script>
+
+<style>
+  slide-viewer {
+    display: block;
+    max-width: 72rem;
+    margin: clamp(1.25rem, 3vw, 2.5rem) auto 0;
+  }
+
+  /* Locked 16:9 stage prevents layout jumping between slides */
+  .deck-frame {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    min-height: 24rem;
+    max-height: 70svh;
+    background: var(--bg-elev);
+    border-top: 3px solid var(--blue);
+    border-bottom: 1px solid var(--hair);
+    overflow: hidden;
+  }
+  .deck-pages {
+    width: 100%;
+    height: 100%;
+  }
+
+  .deck-pages :global(.deck-slide) {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: clamp(0.75rem, 1.8vw, 1.4rem);
+    padding: clamp(1.4rem, 4vw, 3.5rem);
+    overflow-y: auto;
+    overflow-wrap: anywhere;
+  }
+  .deck-pages :global(.deck-slide::after) {
+    content: attr(data-slide-index);
+    position: absolute;
+    top: 0.9rem;
+    right: 1.1rem;
+    font: 600 0.72rem 'JetBrains Mono', monospace;
+    color: var(--mute);
+    letter-spacing: 0.05em;
+  }
+  .deck-pages :global(:is(h1, h2)) {
+    font: 700 clamp(2rem, 4.4vw, 4.1rem)/1.03 'Space Grotesk', sans-serif;
+    letter-spacing: -.045em;
+    max-width: 22ch;
+    margin: 0;
+  }
+  .deck-pages :global(p), .deck-pages :global(ul) {
+    color: var(--ink-soft);
+    max-width: 60ch;
+    font-size: clamp(0.96rem, 1.4vw, 1.2rem);
+    line-height: 1.5;
+    margin: 0;
+  }
+  .deck-pages :global(ul) {
+    list-style: square;
+    padding-left: 1.25rem;
+    display: grid;
+    gap: 0.4rem;
+  }
+  .deck-pages :global(strong) { color: var(--ink); }
+  .deck-pages :global(code) { font-family: 'JetBrains Mono', monospace; font-size: 0.88em; color: var(--red); }
+  .deck-pages :global(a) { color: var(--blue); text-decoration: underline; }
+  .deck-pages :global(pre) { overflow-x: auto; }
+
+  /* True Fullscreen 16:9 Presentation Mode */
+  slide-viewer.is-presenting,
+  slide-viewer:fullscreen {
+    position: fixed;
+    inset: 0;
+    z-index: 85;
+    max-width: none;
+    width: 100vw;
+    height: 100vh;
+    margin: 0;
+    padding: clamp(1rem, 2.5vw, 2rem) clamp(1rem, 3vw, 2.5rem) 0.75rem;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0;
+    overflow: hidden;
+  }
+  slide-viewer.is-presenting .deck-frame,
+  slide-viewer:fullscreen .deck-frame {
+    width: min(94vw, calc(80vh * 16 / 9));
+    height: auto;
+    max-height: 80vh;
+    aspect-ratio: 16 / 9;
+    margin: auto 0;
+    border: 1px solid var(--hair-strong);
+    border-top: 3px solid var(--blue);
+  }
+  slide-viewer.is-presenting .deck-ruler,
+  slide-viewer.is-presenting .deck-controls,
+  slide-viewer.is-presenting .deck-notes,
+  slide-viewer:fullscreen .deck-ruler,
+  slide-viewer:fullscreen .deck-controls,
+  slide-viewer:fullscreen .deck-notes {
+    width: min(94vw, calc(80vh * 16 / 9));
+  }
+  slide-viewer.is-presenting .deck-shortcuts,
+  slide-viewer:fullscreen .deck-shortcuts {
+    display: none;
+  }
+
+  /* Contact-sheet overview grid unlocks the 16:9 frame */
+  slide-viewer.is-overview .deck-frame {
+    aspect-ratio: auto;
+    height: auto;
+    max-height: none;
+    background: transparent;
+    border: 0;
+    overflow: visible;
+  }
+  slide-viewer.is-overview.is-presenting .deck-frame {
+    overflow-y: auto;
+    max-height: 78vh;
+  }
+  slide-viewer.is-overview .deck-pages {
+    height: auto;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+    gap: 1.25rem;
+  }
+  slide-viewer.is-overview .deck-pages :global(.deck-slide) {
+    height: auto;
+    aspect-ratio: 16 / 9;
+    padding: 1.25rem;
+    background: var(--bg-elev);
+    cursor: pointer;
+    overflow: hidden;
+    border: 1px solid var(--hair-strong);
+    border-top: 3px solid var(--blue);
+    transition: transform 0.25s var(--ease-arch), border-color 0.2s ease;
+  }
+  slide-viewer.is-overview .deck-pages :global(.deck-slide::after) {
+    color: var(--red);
+  }
+  slide-viewer.is-overview .deck-pages :global(.deck-slide.is-current) {
+    border-color: var(--red);
+    border-top-color: var(--red);
+  }
+  slide-viewer.is-overview .deck-pages :global(.deck-slide:hover) {
+    transform: translateY(-3px);
+  }
+  slide-viewer.is-overview .deck-pages :global(:is(h1, h2)) {
+    font-size: 1.25rem;
+    line-height: 1.1;
+  }
+  slide-viewer.is-overview .deck-pages :global(p),
+  slide-viewer.is-overview .deck-pages :global(ul) {
+    font-size: 0.78rem;
+    line-height: 1.4;
+  }
+
+  /* Architectural progress ruler */
+  .deck-ruler {
+    height: 3px;
+    background: var(--hair);
+    width: 100%;
+  }
+  .deck-ruler-fill {
+    height: 100%;
+    background: var(--red);
+    width: 0;
+    transition: width 0.35s var(--ease-arch);
+  }
+
+  /* Speaker notes drawer */
+  .deck-notes {
+    border-bottom: 1px dashed var(--hair-strong);
+    background: var(--bg);
+    padding: 0.85rem 1.1rem;
+    display: grid;
+    gap: 0.35rem;
+  }
+  .notes-label {
+    font-size: 0.68rem;
+    color: var(--red);
+    font-weight: 700;
+    letter-spacing: 0.06em;
+  }
+  .notes-body {
+    font-size: 0.88rem;
+    color: var(--ink-soft);
+    line-height: 1.5;
+    max-width: 72ch;
+  }
+  .notes-body :global(.notes-empty) {
+    color: var(--mute);
+    font-style: italic;
+  }
+
+  .deck-controls, .deck-meta, .deck-actions, .slide-pips {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    flex-wrap: wrap;
+  }
+  .deck-controls { justify-content: space-between; padding-block: .85rem; gap: .75rem; }
+  .slide-count { font-size: .78rem; color: var(--mute); }
+  .slide-pips :global(.slide-pip) {
+    font-size: .7rem;
+    padding: .2rem .42rem;
+    border: 1px solid var(--hair);
+    color: var(--mute);
+  }
+  .slide-pips :global(.slide-pip[aria-current="true"]) {
+    border-color: var(--red);
+    color: var(--red);
+    font-weight: 700;
+  }
+  .deck-actions button { border: 1px solid var(--hair-strong); padding: .5rem .85rem; font-size: .82rem; }
+  .deck-actions button[data-overview],
+  .deck-actions button[data-notes-toggle],
+  .deck-actions button[data-present] {
+    font-size: .72rem;
+    text-transform: uppercase;
+    border-color: var(--hair);
+  }
+  .deck-actions button[aria-pressed="true"] {
+    background: var(--red);
+    border-color: var(--red);
+    color: #FFF;
+  }
+  .deck-actions button[data-next] { background: var(--ink); color: var(--bg); }
+  .deck-actions button:disabled { opacity: .4; cursor: default; }
+
+  .deck-shortcuts {
+    font-size: 0.68rem;
+    color: var(--mute);
+    letter-spacing: 0.04em;
+    margin: 0;
+  }
+
+  @media (max-width: 44rem) {
+    .deck-frame {
+      aspect-ratio: auto;
+      height: 62svh;
+      max-height: none;
+    }
+  }
+
+  @media print {
+    .deck-frame { aspect-ratio: auto; height: auto; max-height: none; overflow: visible; border: 0; }
+    .deck-pages :global(.deck-slide[hidden]) { display: flex !important; }
+    .deck-pages :global(.deck-slide) { height: auto; min-height: 90vh; break-after: page; overflow: visible; }
+    .deck-controls, .deck-ruler, .deck-notes, .deck-shortcuts { display: none !important; }
+  }
+</style>

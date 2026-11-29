@@ -1,0 +1,11 @@
+---
+interface Props { title: string; description?: string; titleTransitionName?: string; }
+const { title, description, titleTransitionName } = Astro.props;
+---
+<header class="section-heading">
+  <div>
+    <h1 class="font-display" transition:name={titleTransitionName}>{title}</h1>
+    {description && <p>{description}</p>}
+  </div>
+  <slot />
+</header>
