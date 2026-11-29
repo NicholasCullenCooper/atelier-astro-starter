@@ -1,0 +1,45 @@
+---
+interface Props {
+  value: string;
+  label: string;
+  caption?: string;
+  accent?: 'red' | 'blue' | 'ochre';
+  step?: number;
+}
+const { value, label, caption, accent = 'red', step } = Astro.props;
+const colorVar = `var(--${accent})`;
+---
+<div class="sl-metric" data-step={step !== undefined ? String(step) : undefined} style={`--sl-accent:${colorVar};`}>
+  <div class="sl-metric-label font-mono-arch">{label}</div>
+  <div class="sl-metric-val font-display">{value}</div>
+  {caption && <p class="sl-metric-cap">{caption}</p>}
+</div>
+
+<style>
+  .sl-metric {
+    border-top: 3px solid var(--sl-accent);
+    padding-top: 0.85rem;
+    display: grid;
+    gap: 0.35rem;
+  }
+  .sl-metric-label {
+    font-size: 0.68rem;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--sl-accent);
+    font-weight: 700;
+  }
+  .sl-metric-val {
+    font-size: clamp(2.4rem, 5.2vw, 4.4rem);
+    line-height: 0.96;
+    font-weight: 700;
+    letter-spacing: -0.045em;
+    color: var(--ink);
+  }
+  .sl-metric-cap {
+    font-size: 0.86rem !important;
+    line-height: 1.45 !important;
+    color: var(--mute) !important;
+    margin: 0 !important;
+  }
+</style>

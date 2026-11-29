@@ -1,0 +1,30 @@
+---
+interface Props {
+  ratio?: '50/50' | '40/60' | '60/40';
+  align?: 'center' | 'start';
+}
+const { ratio = '50/50', align = 'center' } = Astro.props;
+const cols = ratio === '40/60' ? 'minmax(0, 2fr) minmax(0, 3fr)' : ratio === '60/40' ? 'minmax(0, 3fr) minmax(0, 2fr)' : 'minmax(0, 1fr) minmax(0, 1fr)';
+---
+<div class="sl-split" style={`--sl-cols:${cols};--sl-align:${align};`}>
+  <div class="sl-split-left"><slot name="left" /></div>
+  <div class="sl-split-right"><slot name="right" /></div>
+</div>
+
+<style>
+  .sl-split {
+    display: grid;
+    grid-template-columns: var(--sl-cols);
+    gap: clamp(1.25rem, 3vw, 2.5rem);
+    align-items: var(--sl-align);
+    width: 100%;
+  }
+  .sl-split-right {
+    border-left: 1.5px solid var(--hair-strong);
+    padding-left: clamp(1.25rem, 2.8vw, 2.25rem);
+  }
+  @media (max-width: 48rem) {
+    .sl-split { grid-template-columns: 1fr; }
+    .sl-split-right { border-left: 0; border-top: 1.5px solid var(--hair-strong); padding-left: 0; padding-top: 1rem; }
+  }
+</style>

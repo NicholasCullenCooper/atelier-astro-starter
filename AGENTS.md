@@ -36,8 +36,9 @@ All visual themes and homepage heroes live on `main` and are selected at **build
   - Automatic build-time backlinks via `src/lib/backlinks.ts` ("Referenced in" footer) and build-time Swiss OG social cards via `src/pages/og/[...slug].svg.ts`.
   - Sticky rail Reading Controls (font size, Sans/Serif/Mono, Focus Mode, opt-in Web Audio SFX via `src/lib/tactile-audio.ts`), desktop right-margin sidenotes (`src/components/Sidenote.astro`), and Gwern-style hover link previews (`src/components/LinkPreview.astro` + `src/pages/link-previews.json.ts`).
   - Reusable MDX primitives: `Figure.astro` (Distill-style `wide`/`full` breakouts), `CompareSlider.tsx`, `InteractiveLab.tsx`, `ReactiveProseLab.tsx` (`<ScrubNumber />`), `ProseDiagramLink.tsx`, `ScrollyEssay.tsx`, `Scrolly3D.tsx`, and `ModelStage.astro` (`.glb` viewer).
-- **Presentations (`src/layouts/SlideLayout.astro`):**
-  - Locked `16:9` viewport, `---` slide splits (`src/lib/slide-sections.mjs`), FLIP Auto-Animate morphing (`data-morph`), live Chalkboard (`D`/`C`), `Alt+Click` zoom, Fullscreen (`F`), Grid Overview (`G`), Speaker Notes + Talk Timer (`S`), and animated code transitions (`src/components/MagicMoveCode.tsx`).
+- **Presentations (`src/layouts/SlideLayout.astro` + `src/components/slides/`):**
+  - Locked `16:9` viewport, `---` slide splits (`src/lib/slide-sections.mjs`), FLIP Auto-Animate (`data-morph`), progressive fragment builds (`data-step`), Dual-Window Presenter Console (`W` via `BroadcastChannel`), Laser Pointer (`L`), Spotlight (`X`), 3-color Chalkboard with per-slide memory & Undo (`D`/`1-3`/`Z`/`C`), Blackout (`B`), Handout Scroll Mode (`V`), Fullscreen (`F`), Grid Overview (`G`), Speaker Notes + Talk Timer (`S`), and `MagicMoveCode.tsx`.
+  - Reusable Swiss/Bauhaus slide layout primitives: `SlideSplit.astro`, `SlideMetric.astro`, `SlideQuote.astro`, `SlideGrid.astro`.
 - **Global Command Palette (`src/components/SiteSearch.astro`):**
   - Triggered via `⌘K` / `Ctrl+K`; supports keyboard navigation (`↑`/`↓`/`Enter`), site actions (lighting, grid, random post, copy URL), instant static index search in dev/prod, and Pagefind full-text hits in prod builds.
 - **Mini-Games (`src/data/games.ts` + `src/layouts/GameLayout.astro`):**

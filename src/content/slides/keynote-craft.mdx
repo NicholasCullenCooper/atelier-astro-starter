@@ -1,0 +1,100 @@
+---
+title: "Keynote Craft: Swiss Layouts, Step Builds & Live Presenter Tools"
+description: "A live demonstration of SlideSplit, SlideMetric, SlideQuote, progressive data-step builds, multi-color chalkboard, laser pointer, dual-window Presenter Console, and Handout Mode."
+date: 2026-11-29
+slideCount: 6
+---
+import SlideSplit from '../../components/slides/SlideSplit.astro';
+import SlideMetric from '../../components/slides/SlideMetric.astro';
+import SlideQuote from '../../components/slides/SlideQuote.astro';
+import SlideGrid from '../../components/slides/SlideGrid.astro';
+import MagicMoveCode from '../../components/MagicMoveCode.tsx';
+
+<div data-morph="kicker" class="font-mono-arch" style="font-size:0.72rem;color:var(--red);letter-spacing:0.08em;">DECK 02 // LIVE PRESENTER ENGINE</div>
+
+# Keynote Craft on the Static Web
+
+A 100% static presentation engine with **progressive builds**, **dual-window BroadcastChannel sync**, **laser pointer**, **spotlight**, and **handout mode**.
+
+<aside data-notes>
+Welcome! Press <strong>W</strong> to pop open the synced Presenter Console on a second screen, <strong>F</strong> for fullscreen, or <strong>V</strong> at any time to flip this entire deck into a vertical reading handout.
+</aside>
+
+---
+
+<div data-morph="kicker" class="font-mono-arch" style="font-size:0.72rem;color:var(--blue);letter-spacing:0.08em;">01 // PROGRESSIVE STEP BUILDS</div>
+
+## Reveal Ideas One Beat at a Time
+
+<SlideGrid cols={3}>
+  <SlideMetric step={1} value="0 KB" label="Backend" caption="Dual-window presenter sync runs natively over BroadcastChannel." accent="red" />
+  <SlideMetric step={2} value="60 fps" label="Motion" caption="FLIP Auto-Animate morphs shared data-morph elements cleanly." accent="blue" />
+  <SlideMetric step={3} value="3 Inks" label="Chalkboard" caption="Per-slide drawing memory with Undo [Z] and Clear [C]." accent="ochre" />
+</SlideGrid>
+
+<aside data-notes>
+Press the right arrow key three times to step through each metric card one by one before advancing to Slide 3. Notice how the top kicker morphed seamlessly from Slide 1!
+</aside>
+
+---
+
+<SlideSplit ratio="40/60">
+  <div slot="left">
+    <div class="font-mono-arch" style="font-size:0.68rem;color:var(--red);letter-spacing:0.08em;margin-bottom:0.5rem;">02 // ASYMMETRIC SPLIT</div>
+    <h2>Live Tools for Real Talks</h2>
+    <p style="margin-top:0.75rem;">Every live shortcut works without leaving the browser.</p>
+  </div>
+  <div slot="right">
+    <ul>
+      <li data-step="1"><strong>Laser Pointer [L]:</strong> Glowing red trail follows your cursor smoothly.</li>
+      <li data-step="2"><strong>Spotlight [X]:</strong> Soft radial mask isolates a single diagram region.</li>
+      <li data-step="3"><strong>Blackout [B]:</strong> Calm pause curtain synced to the audience screen.</li>
+      <li data-step="4"><strong>Chalkboard [D]:</strong> Switch inks with keys <code>1</code>, <code>2</code>, <code>3</code> and undo with <code>Z</code>.</li>
+    </ul>
+  </div>
+</SlideSplit>
+
+<aside data-notes>
+Try pressing <strong>L</strong> for the laser pointer or <strong>X</strong> for the spotlight mask right on this slide, then press <strong>B</strong> to test the audience blackout curtain.
+</aside>
+
+---
+
+<SlideQuote author="Dieter Rams" source="Ten Principles for Good Design">
+  Good design is as little design as possible—less, but better, because it concentrates on the essential aspects.
+</SlideQuote>
+
+<aside data-notes>
+Editorial pull-quotes break up dense technical sections and give the audience a moment to breathe. Use <code>&lt;SlideQuote&gt;</code> anywhere in an MDX deck.
+</aside>
+
+---
+
+<div class="font-mono-arch" style="font-size:0.68rem;color:var(--blue);letter-spacing:0.08em;">04 // ANIMATED CODE WALKTHROUGH</div>
+
+## Magic-Move Code Steps
+
+<MagicMoveCode client:visible />
+
+<aside data-notes>
+Step through the code transitions directly inside the slide—and press <strong>Alt+Click</strong> anywhere on the code block to zoom in 1.85× for people in the back row.
+</aside>
+
+---
+
+<div class="font-mono-arch" style="font-size:0.68rem;color:var(--ochre);letter-spacing:0.08em;">05 // READ OR PRINT AFTERWARD</div>
+
+## One Deck, Two Formats
+
+<SlideSplit ratio="50/50" align="start">
+  <div slot="left">
+    <p><strong>Live Mode [F] + [W]:</strong> Project the locked 16:9 canvas while reading oversized notes, next-slide preview, and the talk timer on your laptop.</p>
+  </div>
+  <div slot="right">
+    <p><strong>Handout Mode [V] + [⌘P]:</strong> Flip the deck into a vertical scrolling reader with speaker notes interleaved right beneath each slide—ready to share or save as PDF.</p>
+  </div>
+</SlideSplit>
+
+<aside data-notes>
+Press <strong>V</strong> right now to see this deck transform into a vertical reading handout with all speaker notes revealed inline.
+</aside>
