@@ -1,0 +1,72 @@
+---
+import { getCollection } from 'astro:content';
+import BaseLayout from '../layouts/BaseLayout.astro';
+
+const posts = await getCollection('blog');
+const decks = await getCollection('slides');
+---
+<BaseLayout title="ATELIER // 01 — Architectural Personal Site">
+  <section class="border-b-[1.5px] py-14" style="border-color:var(--hair-strong);">
+    <h1 class="hero-headline font-display m-0 text-[clamp(44px,7.5vw,108px)] leading-[0.94] font-bold tracking-[-0.04em] uppercase">
+      FORM FOLLOWS FUNCTION. <span style="color:var(--red);">PLAY</span> FOLLOWS FORM.
+    </h1>
+    <p class="mt-6 max-w-2xl text-lg" style="color:var(--ink-soft);">
+      An all-MIT static studio uniting essays, kinetic slide decks, and browser mini-games on GitHub or GitLab Pages.
+    </p>
+  </section>
+
+  <section class="py-12">
+    <div class="font-mono-arch mb-4 text-xs font-semibold" style="color:var(--red);">01 / ESSAYS &amp; MDX</div>
+    {posts.map((post) => (
+      <a
+        href={`/blog/${post.id}`}
+        class="flex items-baseline justify-between border-b py-5 no-underline"
+        style="border-color:var(--hair);color:var(--ink);"
+      >
+        <span class="font-display text-2xl font-bold">{post.data.title}</span>
+        <span class="font-mono-arch text-xs uppercase" style="color:var(--red);">{post.data.gear}</span>
+      </a>
+    ))}
+  </section>
+
+  <section class="py-8">
+    <div class="font-mono-arch mb-4 text-xs font-semibold" style="color:var(--blue);">02 / SLIDE DECKS</div>
+    {decks.map((deck) => (
+      <a
+        href={`/slides/${deck.id}`}
+        class="flex items-baseline justify-between border-b py-5 no-underline"
+        style="border-color:var(--hair);color:var(--ink);"
+      >
+        <span class="font-display text-2xl font-bold">{deck.data.title}</span>
+        <span class="font-mono-arch text-xs" style="color:var(--blue);">{deck.data.slideCount} SLIDES</span>
+      </a>
+    ))}
+  </section>
+
+  <section class="py-8">
+    <div class="font-mono-arch mb-4 text-xs font-semibold" style="color:var(--ochre);">03 / STATIC ARCADE</div>
+    <a
+      href="/games/cantilever"
+      class="flex items-baseline justify-between border-b py-5 no-underline"
+      style="border-color:var(--hair);color:var(--ink);"
+    >
+      <span class="font-display text-2xl font-bold">Cantilever (Canvas Mini-Game)</span>
+      <span class="font-mono-arch text-xs" style="color:var(--ochre);">PLAY →</span>
+    </a>
+  </section>
+
+  <script>
+    import { animate, stagger, text } from 'animejs';
+
+    const el = document.querySelector('.hero-headline');
+    if (el) {
+      const { words } = text.split(el, { words: { wrap: 'clip' } });
+      animate(words, {
+        y: ['100%', '0%'],
+        duration: 750,
+        ease: 'out(4)',
+        delay: stagger(45),
+      });
+    }
+  </script>
+</BaseLayout>

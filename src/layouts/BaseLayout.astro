@@ -1,0 +1,97 @@
+---
+import { ClientRouter } from 'astro:transitions';
+import '../styles/global.css';
+
+interface Props {
+  title: string;
+  description?: string;
+  routeLabel?: string;
+}
+
+const {
+  title,
+  description = 'Architectural static personal site — essays, slide decks, and mini-games.',
+  routeLabel = 'ROUTE // /INDEX',
+} = Astro.props;
+---
+<!doctype html>
+<html lang="en" data-theme="limestone">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{title}</title>
+    <meta name="description" content={description} />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap"
+      rel="stylesheet"
+    />
+    <ClientRouter />
+  </head>
+  <body class="min-h-screen">
+    <div class="blueprint-grid" id="blueprintGrid" aria-hidden="true">
+      {Array.from({ length: 12 }).map(() => <span />)}
+    </div>
+
+    <header
+      class="sticky top-0 z-50 flex h-[60px] items-center justify-between border-b-[1.5px] px-[clamp(16px,4vw,48px)]"
+      style="background:var(--bg);border-color:var(--hair-strong);"
+    >
+      <a href="/" class="font-display flex items-center gap-2.5 text-sm font-bold tracking-tight no-underline" style="color:var(--ink);">
+        <span class="grid h-[18px] w-[18px] grid-cols-2 grid-rows-2 gap-[2px]" aria-hidden="true">
+          <i style="background:var(--red);"></i>
+          <i style="background:var(--ink);"></i>
+          <i class="rounded-full" style="background:var(--ochre);"></i>
+          <i style="background:var(--blue);"></i>
+        </span>
+        ATELIER // 01
+      </a>
+
+      <nav class="font-mono-arch flex items-center gap-3 text-xs">
+        <a href="/" class="px-2 py-1 no-underline" style="color:var(--ink);">INDEX</a>
+        <a href="/blog/cantilever-grids" class="px-2 py-1 no-underline" style="color:var(--ink-soft);">BLOG</a>
+        <a href="/slides/bauhaus-60fps" class="px-2 py-1 no-underline" style="color:var(--ink-soft);">SLIDES</a>
+        <a href="/games/cantilever" class="px-2 py-1 no-underline" style="color:var(--ink-soft);">GAMES</a>
+      </nav>
+
+      <div class="font-mono-arch flex items-center gap-2 text-[11px]">
+        <button id="gridToggle" type="button" class="cursor-pointer border px-2 py-1" style="border-color:var(--hair);">GRID</button>
+        <button id="themeToggle" type="button" class="cursor-pointer border px-2 py-1" style="border-color:var(--hair);">SLATE</button>
+      </div>
+    </header>
+
+    <div
+      class="font-mono-arch flex items-center justify-between border-b px-[clamp(16px,4vw,48px)] py-2 text-[11px]"
+      style="border-color:var(--hair);color:var(--mute);"
+    >
+      <span>{routeLabel}</span>
+      <span>12-COL SWISS GRID · ZERO BACKEND</span>
+    </div>
+
+    <main data-pagefind-body class="mx-auto max-w-[1440px] px-[clamp(16px,4vw,48px)] pb-24">
+      <slot />
+    </main>
+
+    <script>
+      function initChrome() {
+        const html = document.documentElement;
+        const themeBtn = document.getElementById('themeToggle');
+        const gridBtn = document.getElementById('gridToggle');
+        const gridEl = document.getElementById('blueprintGrid');
+
+        themeBtn?.addEventListener('click', () => {
+          const next = html.getAttribute('data-theme') === 'slate' ? 'limestone' : 'slate';
+          html.setAttribute('data-theme', next);
+          themeBtn.textContent = next === 'slate' ? 'LIMESTONE' : 'SLATE';
+        });
+
+        gridBtn?.addEventListener('click', () => {
+          gridEl?.classList.toggle('active');
+        });
+      }
+      initChrome();
+      document.addEventListener('astro:after-swap', initChrome);
+    </script>
+  </body>
+</html>

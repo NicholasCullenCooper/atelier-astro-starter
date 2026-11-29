@@ -1,0 +1,16 @@
+image: node:22-alpine
+
+pages:
+  cache:
+    paths:
+      - node_modules/
+  script:
+    - npm ci
+    - npm run build
+    - rm -rf public_site && mv dist public_site
+    - rm -rf public && mv public_site public
+  artifacts:
+    paths:
+      - public
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

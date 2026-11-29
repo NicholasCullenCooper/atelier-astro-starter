@@ -1,0 +1,23 @@
+---
+import { getCollection, render } from 'astro:content';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+
+export async function getStaticPaths() {
+  const posts = await getCollection('blog');
+  return posts.map((post) => ({ params: { slug: post.id }, props: { post } }));
+}
+
+const { post } = Astro.props;
+const { Content } = await render(post);
+---
+<BaseLayout title={post.data.title} description={post.data.description} routeLabel={`ROUTE // /BLOG/${post.id.toUpperCase()}`}>
+  <article class="mx-auto max-w-3xl pt-12">
+    <div class="font-mono-arch mb-3 text-xs font-semibold uppercase" style="color:var(--red);">
+      {post.data.gear} · {post.data.date.toISOString().slice(0, 10)}
+    </div>
+    <h1 class="font-display mb-8 text-5xl font-bold tracking-tight">{post.data.title}</h1>
+    <div class="space-y-5 text-base leading-relaxed" style="color:var(--ink-soft);">
+      <Content />
+    </div>
+  </article>
+</BaseLayout>

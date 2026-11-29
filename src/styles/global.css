@@ -1,0 +1,59 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #F3EFE6;
+  --bg-elev: #EAE4D7;
+  --ink: #141413;
+  --ink-soft: #43413B;
+  --mute: #6B675E;
+  --hair: rgba(20, 20, 19, 0.16);
+  --hair-strong: rgba(20, 20, 19, 0.85);
+  --red: #B83A2D;
+  --blue: #1D4ED8;
+  --ochre: #C68B2C;
+  --grid-line: rgba(184, 58, 45, 0.12);
+  --ease-arch: cubic-bezier(0.19, 1, 0.22, 1);
+}
+
+[data-theme="slate"] {
+  --bg: #121312;
+  --bg-elev: #1B1D1B;
+  --ink: #F3EFE6;
+  --ink-soft: #C8C2B4;
+  --mute: #948E82;
+  --hair: rgba(243, 239, 230, 0.16);
+  --hair-strong: rgba(243, 239, 230, 0.88);
+  --red: #E04F3E;
+  --blue: #5B8DEF;
+  --ochre: #E2A83B;
+  --grid-line: rgba(224, 79, 62, 0.14);
+}
+
+html, body {
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: 'Inter', system-ui, sans-serif;
+  transition: background-color 0.35s var(--ease-arch), color 0.35s var(--ease-arch);
+}
+
+.font-display { font-family: 'Space Grotesk', sans-serif; }
+.font-mono-arch { font-family: 'JetBrains Mono', monospace; }
+
+.blueprint-grid {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 40;
+  display: grid;
+  grid-template-columns: repeat(12, 1fr);
+  gap: 16px;
+  padding: 0 clamp(16px, 4vw, 48px);
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+.blueprint-grid.active { opacity: 1; }
+.blueprint-grid span {
+  border-left: 1px dashed var(--grid-line);
+  border-right: 1px dashed var(--grid-line);
+  height: 100%;
+}

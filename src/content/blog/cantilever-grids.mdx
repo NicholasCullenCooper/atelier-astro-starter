@@ -1,0 +1,16 @@
+---
+title: "Cantilevered Grids on the Web"
+description: "Combining Swiss International Style columns with Frank Lloyd Wright horizontal planes in static Astro MDX."
+date: 2026-11-28
+gear: mdx
+tags: ["architecture", "typography", "mdx"]
+---
+import CantileverDemo from '../../components/CantileverDemo';
+
+Swiss typography locks every line to an exposed modular grid. Frank Lloyd Wright broke the box in the opposite direction—extending bold horizontal planes far beyond their structural piers.
+
+In Astro, you can write prose in plain Markdown and mount a live React island right between paragraphs:
+
+<CantileverDemo client:visible />
+
+Every paragraph around this widget ships as zero-JavaScript static HTML, while the schematic hydrates only when scrolled into view.

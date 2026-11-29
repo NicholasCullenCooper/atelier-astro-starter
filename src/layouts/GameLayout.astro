@@ -1,0 +1,21 @@
+---
+import BaseLayout from './BaseLayout.astro';
+
+interface Props {
+  title: string;
+  description?: string;
+}
+const { title, description } = Astro.props;
+---
+<BaseLayout title={`${title} // ARCADE`} description={description} routeLabel={`ROUTE // /GAMES/${title.toUpperCase()}`}>
+  <section class="pt-10">
+    <div class="mb-6 flex items-baseline justify-between border-b-[1.5px] pb-4" style="border-color:var(--hair-strong);">
+      <div>
+        <div class="font-mono-arch text-xs font-semibold" style="color:var(--red);">03 / STATIC ARCADE</div>
+        <h1 class="font-display m-0 text-4xl font-bold tracking-tight">{title}</h1>
+      </div>
+      <a href="/" class="font-mono-arch text-xs no-underline" style="color:var(--mute);">← BACK TO INDEX</a>
+    </div>
+    <slot />
+  </section>
+</BaseLayout>

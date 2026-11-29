@@ -1,0 +1,17 @@
+---
+import { getCollection, render } from 'astro:content';
+import SlideLayout from '../../layouts/SlideLayout.astro';
+
+export async function getStaticPaths() {
+  const decks = await getCollection('slides');
+  return decks.map((deck) => ({ params: { slug: deck.id }, props: { deck } }));
+}
+
+const { deck } = Astro.props;
+const { Content } = await render(deck);
+---
+<SlideLayout title={deck.data.title}>
+  <div class="space-y-6">
+    <Content />
+  </div>
+</SlideLayout>

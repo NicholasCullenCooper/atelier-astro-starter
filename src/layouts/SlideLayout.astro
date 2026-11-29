@@ -1,0 +1,38 @@
+---
+import '../styles/global.css';
+
+interface Props {
+  title: string;
+}
+const { title } = Astro.props;
+---
+<!doctype html>
+<html lang="en" data-theme="limestone">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{title} // DECK</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=JetBrains+Mono:wght@500&family=Space+Grotesk:wght@700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="flex min-h-screen flex-col justify-between p-[clamp(20px,4vw,56px)]">
+    <header class="font-mono-arch flex items-center justify-between border-b pb-3 text-xs" style="border-color:var(--hair-strong);">
+      <a href="/" class="no-underline" style="color:var(--red);">← EXIT DECK</a>
+      <span>{title.toUpperCase()}</span>
+      <span>ISOLATED SLIDE ROUTE</span>
+    </header>
+
+    <main class="mx-auto my-auto w-full max-w-4xl py-12">
+      <slot />
+    </main>
+
+    <footer class="font-mono-arch flex justify-between border-t pt-3 text-[11px]" style="border-color:var(--hair);color:var(--mute);">
+      <span>ATELIER // SLIDES</span>
+      <span>ZERO-LEAKAGE LAYOUT</span>
+    </footer>
+  </body>
+</html>
