@@ -31,11 +31,11 @@ All visual themes and homepage heroes live on `main` and are selected at **build
 3. **Full Custom Routes (`.astro`)** in `src/pages/blog/`, `src/pages/slides/`, or `src/pages/games/` — use whenever a piece needs bespoke layout, custom grids, or standalone interaction.
 
 ## 4. Core Interactive Primitives & Data Sources
-- **Blog & Essays (`BaseLayout.astro` + `src/pages/blog/[...slug].astro`):**
-  - Scrollytelling via `src/components/ScrollyEssay.tsx` (`IntersectionObserver` sticky figure + step narrative).
-  - Gwern-style hover link previews via `src/components/LinkPreview.astro` backed by build-time `src/pages/link-previews.json.ts`.
-  - Zero-JS inline sidenotes via `src/components/Sidenote.astro`.
-  - Reusable `.glb` 3D viewer via `src/components/ModelStage.astro` (`GLTFLoader`).
+- **Blog & Essays (`BaseLayout.astro`, `src/pages/blog/index.astro`, `src/pages/blog/[...slug].astro`):**
+  - Frontmatter supports `stage` (`sketch` | `study` | `monograph`), `updatedDate`, `epistemicStatus`, `gear`, and `tags`, with instant stage filtering on `/blog`.
+  - Automatic build-time backlinks via `src/lib/backlinks.ts` ("Referenced in" footer) and build-time Swiss OG social cards via `src/pages/og/[...slug].svg.ts`.
+  - Sticky rail Reading Controls (font size, Sans/Serif/Mono, Focus Mode, opt-in Web Audio SFX via `src/lib/tactile-audio.ts`), desktop right-margin sidenotes (`src/components/Sidenote.astro`), and Gwern-style hover link previews (`src/components/LinkPreview.astro` + `src/pages/link-previews.json.ts`).
+  - Reusable MDX primitives: `Figure.astro` (Distill-style `wide`/`full` breakouts), `CompareSlider.tsx`, `InteractiveLab.tsx`, `ReactiveProseLab.tsx` (`<ScrubNumber />`), `ProseDiagramLink.tsx`, `ScrollyEssay.tsx`, `Scrolly3D.tsx`, and `ModelStage.astro` (`.glb` viewer).
 - **Presentations (`src/layouts/SlideLayout.astro`):**
   - Locked `16:9` viewport, `---` slide splits (`src/lib/slide-sections.mjs`), FLIP Auto-Animate morphing (`data-morph`), live Chalkboard (`D`/`C`), `Alt+Click` zoom, Fullscreen (`F`), Grid Overview (`G`), Speaker Notes + Talk Timer (`S`), and animated code transitions (`src/components/MagicMoveCode.tsx`).
 - **Global Command Palette (`src/components/SiteSearch.astro`):**

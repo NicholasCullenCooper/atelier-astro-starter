@@ -24,7 +24,7 @@ const { id } = Astro.props;
     color: var(--red);
     font-weight: 700;
     cursor: pointer;
-    padding: 0 0.12rem;
+    padding: 0 0.14rem;
   }
   .sn-ref:hover {
     text-decoration: underline;
@@ -38,19 +38,41 @@ const { id } = Astro.props;
     display: none;
     margin: 0.75rem 0;
     padding: 0.75rem 1rem;
-    border-left: 3px solid var(--red);
+    border-left: 2.5px solid var(--red);
     background: var(--bg-elev);
-    font-size: 0.86rem;
+    font-size: 0.85rem;
     line-height: 1.5;
     color: var(--ink-soft);
-    border-radius: 0 10px 10px 0;
   }
   .sn-toggle:checked + .sn-body {
     display: block;
   }
   .sn-num {
     color: var(--red);
-    font-size: 0.78rem;
+    font-size: 0.76rem;
     margin-right: 0.25rem;
+  }
+
+  /* Tufte / Gwern desktop right-margin sidenotes */
+  @media (min-width: 78rem) {
+    .sn-body {
+      display: block;
+      float: right;
+      clear: right;
+      width: 15.5rem;
+      margin: 0.15rem -17.75rem 1rem 0;
+      padding: 0.45rem 0 0.45rem 0.85rem;
+      border-left: 1.5px solid var(--hair-strong);
+      background: transparent;
+      font-size: 0.78rem;
+      line-height: 1.52;
+      color: var(--mute);
+      transition: border-color 0.2s ease, color 0.2s ease;
+    }
+    .sn-wrap:hover .sn-body,
+    .sn-toggle:checked + .sn-body {
+      border-left-color: var(--red);
+      color: var(--ink);
+    }
   }
 </style>

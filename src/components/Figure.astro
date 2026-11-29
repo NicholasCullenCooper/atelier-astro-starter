@@ -1,0 +1,54 @@
+---
+interface Props {
+  width?: 'normal' | 'wide' | 'full';
+  caption?: string;
+  label?: string;
+}
+const { width = 'wide', caption, label } = Astro.props;
+---
+<figure class={`distill-fig distill-fig--${width}`}>
+  {label && <div class="distill-fig-label font-mono-arch">{label}</div>}
+  <div class="distill-fig-body">
+    <slot />
+  </div>
+  {caption && <figcaption class="distill-fig-cap">{caption}</figcaption>}
+</figure>
+
+<style>
+  .distill-fig {
+    margin: 1.75rem 0;
+    display: grid;
+    gap: 0.65rem;
+  }
+  .distill-fig--wide {
+    width: 100%;
+  }
+  @media (min-width: 78rem) {
+    .distill-fig--wide {
+      width: calc(100% + 16rem);
+      max-width: calc(100vw - 20rem);
+    }
+    .distill-fig--full {
+      width: calc(100% + 18rem);
+      max-width: calc(100vw - 18rem);
+    }
+  }
+  .distill-fig-label {
+    font-size: 0.66rem;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--blue);
+    font-weight: 700;
+  }
+  .distill-fig-body {
+    border: 1.5px solid var(--hair-strong);
+    background: var(--bg-elev);
+    overflow: hidden;
+  }
+  .distill-fig-cap {
+    font-size: 0.84rem;
+    line-height: 1.5;
+    color: var(--mute);
+    max-width: 66ch;
+  }
+</style>

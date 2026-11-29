@@ -1,0 +1,56 @@
+---
+title: "Tactile Interfaces, Breakout Grids & Spring Physics"
+description: "An interactive MDX essay demonstrating Distill-style wide figures, drag-to-compare sliders, live spring physics labs, and Tufte margin sidenotes."
+date: 2026-11-29
+updatedDate: 2026-11-29
+stage: study
+epistemicStatus: "Working design study—spring solver uses semi-implicit Euler integration at 120 Hz and matches Anime.js v4 spring parameters."
+gear: mdx
+tags: [interaction, motion, typography, mdx]
+---
+import Figure from '../../components/Figure.astro';
+import CompareSlider from '../../components/CompareSlider.tsx';
+import InteractiveLab from '../../components/InteractiveLab.tsx';
+import Sidenote from '../../components/Sidenote.astro';
+
+Good technical writing respects two competing needs at once: body prose wants a calm, narrow column of roughly 60–66 characters,<Sidenote id="1">On wide desktop viewports, this sidenote floats automatically into the right margin—just like Edward Tufte's books or Gwern.net—without a single line of JavaScript. On narrow screens, tap the marker to expand it inline.</Sidenote> while diagrams, interactive simulations, and before/after comparisons need room to breathe.
+
+Try toggling **SFX On** in the **Reading Controls** rail on the left before interacting with the widgets below—every slider and preset emits a subtle Web Audio micro-click synthesized in the browser with zero audio files.
+
+## 1. Wide Breakout Figures & Drag-to-Compare
+
+When a figure breaks out across the right margin column, the reader gets an immediate visual anchor without widening the paragraphs above or below it.<Sidenote id="2">This pattern is inspired by Distill.pub's editorial layout grid, where interactive figures span wider tracks while keeping prose strictly constrained.</Sidenote> Drag the divider below—or focus it and press the arrow keys—to compare an unstructured card layout against a Swiss 12-column grid.
+
+<Figure
+  width="wide"
+  label="FIG. 01 // INTERACTIVE COMPARE SLIDER"
+  caption="Drag horizontally (or use ← / → arrow keys) to scrub between an unaligned default layout and a 12-column Swiss grid."
+>
+  <CompareSlider client:visible beforeLabel="Unaligned Default" afterLabel="Swiss 12-Col Grid" variant="grid-vs-unaligned" />
+</Figure>
+
+You can also use the same `<CompareSlider />` primitive to compare architectural render passes—such as a physical cardstock model versus a Prussian-blue cyanotype blueprint.
+
+<Figure
+  width="wide"
+  label="FIG. 02 // RENDER PASS COMPARISON"
+  caption="Comparing architectural model shading against a cyanotype wireframe blueprint."
+>
+  <CompareSlider client:visible beforeLabel="Cardstock Model" afterLabel="Cyanotype Blueprint" variant="wireframe-vs-shaded" />
+</Figure>
+
+## 2. Live Parameter & Code Playgrounds
+
+Instead of showing static code blocks next to a prose description of "stiffness" and "damping," an interactive lab lets readers feel the difference immediately.<Sidenote id="3">See also our earlier walkthrough on <a href="/blog/how-scrollytelling-works/">How Scrollytelling Works</a>—hover the link to preview it in place without losing your spot.</Sidenote> Adjust the spring parameters below, test the presets, and copy the live Anime.js v4 snippet straight into your project.
+
+<Figure
+  width="wide"
+  label="FIG. 03 // LIVE SPRING PHYSICS & CODE LAB"
+  caption="Adjust stiffness (k), damping (c), and mass (m) to watch the real-time overshoot curve, settling time, and physical block response."
+>
+  <InteractiveLab client:visible />
+</Figure>
+
+## 3. Reading Mode & Distraction-Free Focus
+
+In the sticky left rail, you can adjust the essay's **type size** (`A-` / `A` / `A+`), switch between **Sans**, **Serif**, and **Mono**, or enter **Focus Mode** to dim the site chrome and center the column for long-form reading. All preferences persist locally in `localStorage` across page transitions.

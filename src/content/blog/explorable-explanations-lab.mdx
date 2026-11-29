@@ -1,0 +1,55 @@
+---
+title: "Explorable Explanations: Reactive Prose, Linked Diagrams & Scroll-Driven 3D"
+description: "A live playground combining Bret Victor-style draggable numbers, bidirectional prose-to-diagram hover linking, and a scroll-driven 3D architectural cutaway."
+date: 2026-11-29
+updatedDate: 2026-11-29
+stage: monograph
+epistemicStatus: "Verified interactive patterns built directly on native browser APIs, React islands, and Three.js with zero external services."
+gear: mdx
+tags: [explorable, mdx, threejs, interaction]
+---
+import Figure from '../../components/Figure.astro';
+import ReactiveProseLab from '../../components/ReactiveProseLab.tsx';
+import ProseDiagramLink from '../../components/ProseDiagramLink.tsx';
+import Scrolly3D from '../../components/Scrolly3D.tsx';
+import Sidenote from '../../components/Sidenote.astro';
+
+Static prose can state a conclusion, but an **explorable explanation** lets the reader test the model behind the argument.<Sidenote id="1">Bret Victor coined the term in 2011—arguing that active readers learn far more when they can perturb an author's assumptions directly inside the document.</Sidenote> Below are three drop-in MDX primitives you can reuse in any future essay.
+
+## 1. Tangle-Style Reactive Prose
+
+Instead of hiding a calculator in a separate widget, draggable numbers live right inside the sentence. Try scrubbing the panel count, sun hours, or daily load below—every dependent number and the energy balance bar update at 60 fps.
+
+<Figure
+  width="wide"
+  label="FIG. 01 // REACTIVE INLINE PROSE"
+  caption="Drag any dashed number horizontally (or focus it and use arrow keys) to test off-grid solar sizing live inside the paragraph."
+>
+  <ReactiveProseLab client:visible />
+</Figure>
+
+## 2. Bidirectional Prose ↔ Diagram Linking
+
+When technical prose refers to parts of a figure ("the shear core," "the louver array"), readers normally bounce their eyes back and forth trying to decode the legend.<Sidenote id="2">Sam Rose popularized color-coded inline visual tokens in technical essays like Load Balancing, dramatically reducing cognitive friction.</Sidenote> Hovering or tapping any color-coded term below spotlights that exact structural element in the cross-section—and hovering the diagram highlights the matching words in the text.
+
+<Figure
+  width="wide"
+  label="FIG. 02 // BIDIRECTIONAL PROSE ↔ DIAGRAM"
+  caption="Hover any colored term in the paragraph or any structural layer in the SVG section to trace the pavilion's load path."
+>
+  <ProseDiagramLink client:visible />
+</Figure>
+
+## 3. Scroll-Driven 3D Cutaway
+
+Finally, combining `IntersectionObserver` with a sticky Three.js stage lets your narrative choreograph a 3D model step by step—orbiting, zooming, and exploding the architectural layers as the reader scrolls.<Sidenote id="3">You can also click any step card directly or drag the 3D stage at any point to inspect the cutaway from a custom angle.</Sidenote>
+
+<Figure
+  width="wide"
+  label="FIG. 03 // SCROLL-DRIVEN 3D ARCHITECTURAL CUTAWAY"
+  caption="Scroll through steps 01–05 (or click any card) to choreograph camera angles and trigger an exploded axonometric section."
+>
+  <Scrolly3D client:visible />
+</Figure>
+
+For breakout grids, drag-to-compare sliders, and spring physics playgrounds, continue to [Tactile Interfaces, Breakout Grids & Spring Physics](/blog/tactile-interfaces-and-springs/).

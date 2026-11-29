@@ -10,9 +10,10 @@ interface Props {
   title: string;
   description?: string;
   itemTitle?: string;
+  ogImage?: string;
 }
 const { preset } = siteConfig;
-const { title, description = preset.description, itemTitle } = Astro.props;
+const { title, description = preset.description, itemTitle, ogImage } = Astro.props;
 const path = Astro.url.pathname.replace(/\/index\.html$/, '/').replace(/\/?$/, '/');
 const section = sections.find(name => path.startsWith(sitePath(name.toLowerCase())));
 const sectionPlurals: Record<string, string> = {
@@ -38,6 +39,12 @@ const nav = ['Home', ...sections];
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>{title}</title>
     <meta name="description" content={description} />
+    <meta property="og:title" content={title} />
+    <meta property="og:description" content={description} />
+    <meta property="og:type" content="website" />
+    {ogImage && <meta property="og:image" content={ogImage} />}
+    {ogImage && <meta name="twitter:card" content="summary_large_image" />}
+    {ogImage && <meta name="twitter:image" content={ogImage} />}
     <script is:inline>
       try {
         const root = document.documentElement;

@@ -1,36 +1,70 @@
 ---
 import { getCollection, render } from 'astro:content';
 import { formatDate, sitePath } from '../../lib/site';
+import { buildBlogBacklinks } from '../../lib/backlinks';
 import BaseLayout from '../../layouts/BaseLayout.astro';
 
 export async function getStaticPaths() {
   const posts = (await getCollection('blog')).sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf());
+  const backlinkMap = buildBlogBacklinks(posts);
   return posts.map((post, idx) => ({
     params: { slug: post.id },
     props: {
       post,
+      backlinks: backlinkMap.get(post.id) ?? [],
       prevPost: posts[idx + 1] ?? null,
       nextPost: posts[idx - 1] ?? null,
     },
   }));
 }
 
-const { post, prevPost, nextPost } = Astro.props;
+const { post, backlinks, prevPost, nextPost } = Astro.props;
 const { Content, headings } = await render(post);
 const toc = headings.filter((h) => h.depth >= 2 && h.depth <= 3);
 const wordCount = (post.body ?? '').trim().split(/\s+/).filter(Boolean).length;
 const readMins = Math.max(1, Math.round(wordCount / 220));
+const ogImage = sitePath(`og/${post.id}.svg`);
 ---
-<BaseLayout title={post.data.title + ' · Blog · Atelier'} description={post.data.description} itemTitle={post.data.title}>
+<BaseLayout title={post.data.title + ' · Blog · Atelier'} description={post.data.description} itemTitle={post.data.title} {ogImage}>
   <div class="read-progress" aria-hidden="true"><div class="read-progress-fill" id="readProgressFill"></div></div>
 
-  <article class="essay-grid">
-    <aside class="essay-rail font-mono-arch" aria-label="Essay metadata and contents">
+  <article class="essay-grid" id="essayRoot">
+    <aside class="essay-rail font-mono-arch" aria-label="Essay metadata, reading controls, and contents">
       <div class="rail-sticky">
         <div class="rail-meta">
+          <div><span>STAGE</span><span class={`rail-stage rail-stage--${post.data.stage}`}>{post.data.stage.toUpperCase()}</span></div>
           <div><span>PUBLISHED</span><time datetime={post.data.date.toISOString().slice(0, 10)}>{formatDate(post.data.date)}</time></div>
+          {post.data.updatedDate && (
+            <div><span>REVISED</span><time datetime={post.data.updatedDate.toISOString().slice(0, 10)}>{formatDate(post.data.updatedDate)}</time></div>
+          )}
           <div><span>READING TIME</span><span>{readMins} MIN</span></div>
           <div><span>FORMAT</span><span class="rail-gear">{post.data.gear === 'mdx' ? 'MDX · INTERACTIVE' : 'MD · ZERO-JS'}</span></div>
+          <div><span>SOCIAL CARD</span><a href={ogImage} target="_blank" rel="noreferrer" style="color:var(--blue);text-decoration:underline;">OG SVG ↗</a></div>
+        </div>
+
+        <!-- Reading Mode & Typography Controls -->
+        <div class="rail-reader" aria-label="Reading preferences">
+          <div class="rail-toc-title">READING CONTROLS</div>
+          <div class="reader-row">
+            <span>SIZE</span>
+            <div class="reader-seg" role="group" aria-label="Font size">
+              <button type="button" data-read-size="sm" aria-pressed="false">A-</button>
+              <button type="button" data-read-size="md" aria-pressed="true">A</button>
+              <button type="button" data-read-size="lg" aria-pressed="false">A+</button>
+            </div>
+          </div>
+          <div class="reader-row">
+            <span>TYPE</span>
+            <div class="reader-seg" role="group" aria-label="Typeface">
+              <button type="button" data-read-font="sans" aria-pressed="true">Sans</button>
+              <button type="button" data-read-font="serif" aria-pressed="false">Serif</button>
+              <button type="button" data-read-font="mono" aria-pressed="false">Mono</button>
+            </div>
+          </div>
+          <div class="reader-toggles">
+            <button type="button" id="focusModeBtn" aria-pressed="false">Focus Mode</button>
+            <button type="button" id="sfxToggleBtn" aria-pressed="false">SFX Off</button>
+          </div>
         </div>
 
         {post.data.tags.length > 0 && (
@@ -57,14 +91,37 @@ const readMins = Math.max(1, Math.round(wordCount / 220));
     </aside>
 
     <div class="essay-main">
+      <button type="button" class="focus-exit font-mono-arch" id="focusExitBtn" hidden>← Exit Focus Mode</button>
       <header class="essay-header">
         <h1 class="font-display essay-title" transition:name={`blog-title-${post.id}`}>{post.data.title}</h1>
         <p class="essay-deck">{post.data.description}</p>
+        {post.data.epistemicStatus && (
+          <p class="epistemic-box">
+            <strong class="font-mono-arch">EPISTEMIC NOTE //</strong> {post.data.epistemicStatus}
+          </p>
+        )}
       </header>
 
       <div class="essay-prose">
         <Content />
       </div>
+
+      {backlinks.length > 0 && (
+        <section class="backlinks-block" aria-label="Referenced in">
+          <div class="backlinks-head font-mono-arch">REFERENCED IN // {backlinks.length} {backlinks.length === 1 ? 'ESSAY' : 'ESSAYS'}</div>
+          <ul class="backlinks-list">
+            {backlinks.map((bl) => (
+              <li>
+                <a href={bl.href} class="backlink-card">
+                  <span class="font-mono-arch backlink-stage">{bl.stage.toUpperCase()}</span>
+                  <strong class="font-display">{bl.title}</strong>
+                  <span>{bl.description}</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {(prevPost || nextPost) && (
         <nav class="essay-pager font-mono-arch" aria-label="More essays">
@@ -91,13 +148,16 @@ const readMins = Math.max(1, Math.round(wordCount / 220));
 </BaseLayout>
 
 <script>
+  import { isSfxEnabled, playSnap, setSfxEnabled } from '../../lib/tactile-audio';
+
   let articleController: AbortController | undefined;
 
   function initEssayChrome() {
     articleController?.abort();
     const fill = document.getElementById('readProgressFill');
     const article = document.querySelector<HTMLElement>('.essay-main');
-    if (!fill || !article) return;
+    const root = document.getElementById('essayRoot');
+    if (!fill || !article || !root) return;
 
     articleController = new AbortController();
     const { signal } = articleController;
@@ -112,6 +172,60 @@ const readMins = Math.max(1, Math.round(wordCount / 220));
     window.addEventListener('scroll', updateProgress, { passive: true, signal });
     window.addEventListener('resize', updateProgress, { signal });
     updateProgress();
+
+    // Reading preferences (Size, Typeface, Focus Mode, Tactile Audio)
+    const sizeBtns = [...document.querySelectorAll<HTMLButtonElement>('[data-read-size]')];
+    const fontBtns = [...document.querySelectorAll<HTMLButtonElement>('[data-read-font]')];
+    const focusBtn = document.getElementById('focusModeBtn') as HTMLButtonElement | null;
+    const focusExit = document.getElementById('focusExitBtn') as HTMLButtonElement | null;
+    const sfxBtn = document.getElementById('sfxToggleBtn') as HTMLButtonElement | null;
+
+    const applySize = (sz: string) => {
+      root.dataset.readSize = sz;
+      sizeBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.readSize === sz)));
+      try { localStorage.setItem('atelier-read-size', sz); } catch {}
+    };
+    const applyFont = (fn: string) => {
+      root.dataset.readFont = fn;
+      fontBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.readFont === fn)));
+      try { localStorage.setItem('atelier-read-font', fn); } catch {}
+    };
+    const applyFocus = (on: boolean) => {
+      document.documentElement.dataset.focusRead = String(on);
+      focusBtn?.setAttribute('aria-pressed', String(on));
+      if (focusExit) focusExit.hidden = !on;
+    };
+    const syncSfx = () => {
+      const on = isSfxEnabled();
+      if (sfxBtn) {
+        sfxBtn.setAttribute('aria-pressed', String(on));
+        sfxBtn.textContent = on ? 'SFX On' : 'SFX Off';
+      }
+    };
+
+    try {
+      applySize(localStorage.getItem('atelier-read-size') || 'md');
+      applyFont(localStorage.getItem('atelier-read-font') || 'sans');
+    } catch {}
+    applyFocus(false);
+    syncSfx();
+
+    sizeBtns.forEach((b) => b.addEventListener('click', () => { applySize(b.dataset.readSize || 'md'); playSnap(); }, { signal }));
+    fontBtns.forEach((b) => b.addEventListener('click', () => { applyFont(b.dataset.readFont || 'sans'); playSnap(); }, { signal }));
+    focusBtn?.addEventListener('click', () => {
+      const next = document.documentElement.dataset.focusRead !== 'true';
+      applyFocus(next);
+      playSnap();
+    }, { signal });
+    focusExit?.addEventListener('click', () => { applyFocus(false); playSnap(); }, { signal });
+    sfxBtn?.addEventListener('click', () => {
+      setSfxEnabled(!isSfxEnabled());
+      syncSfx();
+    }, { signal });
+
+    signal.addEventListener('abort', () => {
+      document.documentElement.dataset.focusRead = 'false';
+    });
 
     // Active section highlight in sticky Table of Contents
     const links = [...document.querySelectorAll<HTMLAnchorElement>('[data-toc-link]')];
@@ -157,24 +271,67 @@ const readMins = Math.max(1, Math.round(wordCount / 220));
   }
 
   .essay-grid {
+    --essay-size: 1.04rem;
+    --essay-font: 'Inter', system-ui, sans-serif;
     display: grid;
-    grid-template-columns: minmax(12rem, 1fr) minmax(0, 3fr);
-    gap: clamp(2rem, 5vw, 5rem);
+    grid-template-columns: minmax(13rem, 15.5rem) minmax(0, 64ch);
+    gap: clamp(2rem, 4.5vw, 4.5rem);
     padding-top: clamp(2rem, 5vw, 3.75rem);
   }
+  @media (min-width: 78rem) {
+    /* Reserve dedicated right margin track for Tufte sidenotes & Distill wide figures */
+    .essay-grid {
+      padding-right: 17.5rem;
+    }
+  }
+
+  .essay-grid[data-read-size='sm'] { --essay-size: 0.94rem; }
+  .essay-grid[data-read-size='md'] { --essay-size: 1.04rem; }
+  .essay-grid[data-read-size='lg'] { --essay-size: 1.18rem; }
+  .essay-grid[data-read-font='sans'] { --essay-font: 'Inter', system-ui, sans-serif; }
+  .essay-grid[data-read-font='serif'] { --essay-font: Georgia, 'Iowan Old Style', 'Times New Roman', serif; }
+  .essay-grid[data-read-font='mono'] { --essay-font: 'JetBrains Mono', monospace; }
+
+  /* Focus Mode */
+  :global(html[data-focus-read='true'] .site-header),
+  :global(html[data-focus-read='true'] .breadcrumb) {
+    opacity: 0.12;
+    transition: opacity 0.25s ease;
+  }
+  :global(html[data-focus-read='true'] .site-header:hover) {
+    opacity: 1;
+  }
+  :global(html[data-focus-read='true']) .essay-grid {
+    grid-template-columns: minmax(0, 66ch);
+    justify-content: center;
+    padding-right: 0;
+  }
+  :global(html[data-focus-read='true']) .essay-rail {
+    display: none;
+  }
+  .focus-exit {
+    margin-bottom: 1.25rem;
+    padding: 0.32rem 0.7rem;
+    font-size: 0.68rem;
+    text-transform: uppercase;
+    border: 1px solid var(--hair-strong);
+    background: var(--bg-elev);
+    color: var(--ink);
+  }
+
   .rail-sticky {
     position: sticky;
-    top: 5.5rem;
+    top: 5.2rem;
     display: flex;
     flex-direction: column;
-    gap: 1.5rem;
+    gap: 1.35rem;
     border-top: 2px solid var(--ink);
     padding-top: 1rem;
   }
   .rail-meta {
     display: grid;
-    gap: 0.65rem;
-    font-size: 0.7rem;
+    gap: 0.6rem;
+    font-size: 0.68rem;
     letter-spacing: 0.04em;
   }
   .rail-meta > div {
@@ -182,7 +339,7 @@ const readMins = Math.max(1, Math.round(wordCount / 220));
     justify-content: space-between;
     gap: 0.75rem;
     border-bottom: 1px solid var(--hair);
-    padding-bottom: 0.45rem;
+    padding-bottom: 0.4rem;
     color: var(--mute);
   }
   .rail-meta > div > :last-child {
@@ -192,6 +349,59 @@ const readMins = Math.max(1, Math.round(wordCount / 220));
   .rail-gear {
     color: var(--red) !important;
   }
+
+  .rail-reader {
+    display: grid;
+    gap: 0.55rem;
+    padding: 0.75rem;
+    border: 1px solid var(--hair);
+    background: var(--bg-elev);
+  }
+  .reader-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.64rem;
+    color: var(--mute);
+  }
+  .reader-seg {
+    display: inline-flex;
+    border: 1px solid var(--hair-strong);
+    background: var(--bg);
+  }
+  .reader-seg button {
+    font-size: 0.62rem;
+    padding: 0.2rem 0.44rem;
+    border-right: 1px solid var(--hair);
+    color: var(--ink-soft);
+  }
+  .reader-seg button:last-child { border-right: 0; }
+  .reader-seg button[aria-pressed='true'] {
+    background: var(--ink);
+    color: var(--bg);
+    font-weight: 600;
+  }
+  .reader-toggles {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0.35rem;
+    margin-top: 0.15rem;
+  }
+  .reader-toggles button {
+    font-size: 0.62rem;
+    text-transform: uppercase;
+    padding: 0.28rem 0.4rem;
+    border: 1px solid var(--hair-strong);
+    background: var(--bg);
+    color: var(--ink);
+  }
+  .reader-toggles button[aria-pressed='true'] {
+    background: var(--blue);
+    border-color: var(--blue);
+    color: #fff;
+  }
+
   .rail-tags {
     display: flex;
     flex-wrap: wrap;
@@ -200,10 +410,10 @@ const readMins = Math.max(1, Math.round(wordCount / 220));
     color: var(--blue);
   }
   .rail-toc-title {
-    font-size: 0.68rem;
+    font-size: 0.66rem;
     color: var(--mute);
     letter-spacing: 0.06em;
-    margin-bottom: 0.6rem;
+    margin-bottom: 0.35rem;
   }
   .rail-toc ol {
     list-style: none;
@@ -231,7 +441,7 @@ const readMins = Math.max(1, Math.round(wordCount / 220));
   }
 
   .essay-main {
-    max-width: 66ch;
+    min-width: 0;
   }
   .essay-header {
     border-bottom: 1.5px solid var(--hair-strong);
@@ -254,36 +464,37 @@ const readMins = Math.max(1, Math.round(wordCount / 220));
   }
 
   .essay-prose {
-    display: grid;
-    gap: 1.25rem;
-    font-size: 1.04rem;
-    line-height: 1.72;
+    display: block;
+    font-family: var(--essay-font);
+    font-size: var(--essay-size);
+    line-height: 1.74;
     color: var(--ink-soft);
+  }
+  .essay-prose :global(p) {
+    margin: 0 0 1.25rem;
   }
   .essay-prose :global(h2) {
     font: 700 clamp(1.55rem, 2.6vw, 2.15rem)/1.12 'Space Grotesk', sans-serif;
     letter-spacing: -0.03em;
     color: var(--ink);
-    margin: 1.5rem 0 0.25rem;
+    margin: 2.25rem 0 0.85rem;
     padding-top: 1.25rem;
     border-top: 1px solid var(--hair);
     scroll-margin-top: 5.5rem;
+    clear: both;
   }
   .essay-prose :global(h3) {
     font: 700 1.2rem/1.25 'Space Grotesk', sans-serif;
     color: var(--ink);
-    margin: 0.75rem 0 0;
+    margin: 1.5rem 0 0.65rem;
     scroll-margin-top: 5.5rem;
-  }
-  .essay-prose :global(p) {
-    margin: 0;
   }
   .essay-prose :global(ul),
   .essay-prose :global(ol) {
     padding-left: 1.3rem;
     display: grid;
     gap: 0.5rem;
-    margin: 0;
+    margin: 0 0 1.25rem;
   }
   .essay-prose :global(ul) { list-style: square; }
   .essay-prose :global(strong) { color: var(--ink); }
@@ -293,12 +504,60 @@ const readMins = Math.max(1, Math.round(wordCount / 220));
     color: var(--red);
   }
   .essay-prose :global(blockquote) {
-    margin: 0.5rem 0;
+    margin: 1.25rem 0;
     padding-left: 1.25rem;
     border-left: 3px solid var(--red);
     color: var(--ink);
     font-style: italic;
   }
+
+  .rail-stage--monograph { color: var(--blue) !important; }
+  .rail-stage--sketch { color: var(--red) !important; }
+  .epistemic-box {
+    margin: 1rem 0 0;
+    padding: 0.65rem 0.9rem;
+    border-left: 2.5px solid var(--blue);
+    background: var(--bg-elev);
+    font-size: 0.84rem;
+    line-height: 1.5;
+    color: var(--ink-soft);
+  }
+  .epistemic-box strong { font-size: 0.68rem; color: var(--blue); letter-spacing: 0.06em; margin-right: 0.35rem; }
+  .backlinks-block {
+    margin-top: 3rem;
+    padding-top: 1.4rem;
+    border-top: 1.5px solid var(--hair-strong);
+    clear: both;
+  }
+  .backlinks-head {
+    font-size: 0.7rem;
+    color: var(--blue);
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    margin-bottom: 0.9rem;
+  }
+  .backlinks-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+    gap: 0.85rem;
+  }
+  .backlink-card {
+    display: grid;
+    gap: 0.3rem;
+    padding: 0.85rem 1rem;
+    border: 1px solid var(--hair-strong);
+    background: var(--bg-elev);
+    text-decoration: none;
+    color: var(--ink-soft);
+    font-size: 0.82rem;
+    line-height: 1.45;
+  }
+  .backlink-card:hover { border-color: var(--red); }
+  .backlink-card strong { color: var(--ink); font-size: 1rem; }
+  .backlink-stage { font-size: 0.62rem; color: var(--red); letter-spacing: 0.06em; }
 
   .essay-pager {
     margin-top: 3.5rem;
@@ -307,6 +566,7 @@ const readMins = Math.max(1, Math.round(wordCount / 220));
     display: grid;
     grid-template-columns: 1fr 1fr;
     gap: 1.5rem;
+    clear: both;
   }
   .pager-link {
     display: inline-grid;
@@ -327,7 +587,7 @@ const readMins = Math.max(1, Math.round(wordCount / 220));
     letter-spacing: -0.02em;
   }
 
-  @media (max-width: 54rem) {
+  @media (max-width: 58rem) {
     .essay-grid {
       grid-template-columns: 1fr;
       gap: 2rem;
