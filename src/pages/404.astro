@@ -1,0 +1,94 @@
+---
+import BaseLayout from '../layouts/BaseLayout.astro';
+import { sections, sitePath } from '../lib/site';
+---
+<BaseLayout title="404 // Coordinate Not Found" description="The requested page does not exist on this grid.">
+  <section class="err-wrap">
+    <div class="err-code font-mono-arch">ERR 404 // COORDINATE NOT FOUND</div>
+    <h1 class="font-display err-title">Off the drafting sheet.</h1>
+    <p class="err-desc">
+      The page you’re looking for may have moved, or the URL has a typo. Jump to any section below or press <code>⌘K</code> to search the site.
+    </p>
+    <div class="err-actions font-mono-arch">
+      <a href={sitePath()} class="err-primary">← Return Home</a>
+      <button type="button" id="errSearchBtn" class="err-secondary">Open ⌘K Palette</button>
+    </div>
+    <nav class="err-links font-mono-arch" aria-label="Site sections">
+      {sections.map((name) => (
+        <a href={sitePath(name.toLowerCase())}>{name} →</a>
+      ))}
+    </nav>
+  </section>
+</BaseLayout>
+
+<script>
+  document.getElementById('errSearchBtn')?.addEventListener('click', () => {
+    document.getElementById('searchToggle')?.click();
+  });
+</script>
+
+<style>
+  .err-wrap {
+    max-width: 46rem;
+    padding: clamp(3rem, 8vw, 6.5rem) 0;
+    display: grid;
+    gap: 1.25rem;
+  }
+  .err-code {
+    font-size: 0.74rem;
+    color: var(--red);
+    font-weight: 700;
+    letter-spacing: 0.08em;
+  }
+  .err-title {
+    font-size: clamp(2.8rem, 7vw, 5.4rem);
+    line-height: 0.96;
+    letter-spacing: -0.05em;
+    margin: 0;
+  }
+  .err-desc {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: 1.05rem;
+    line-height: 1.6;
+    max-width: 52ch;
+  }
+  .err-desc code { font-family: 'JetBrains Mono', monospace; color: var(--blue); }
+  .err-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+    margin-top: 0.5rem;
+    font-size: 0.74rem;
+    text-transform: uppercase;
+  }
+  .err-primary {
+    padding: 0.62rem 1.05rem;
+    background: var(--ink);
+    color: var(--bg);
+    border: 1.5px solid var(--ink);
+    border-radius: var(--ui-radius);
+    text-decoration: none;
+    font-weight: 600;
+  }
+  .err-secondary {
+    padding: 0.62rem 1.05rem;
+    background: var(--bg-elev);
+    color: var(--ink);
+    border: 1.5px solid var(--hair-strong);
+    border-radius: var(--ui-radius);
+    text-transform: uppercase;
+  }
+  .err-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem 1.25rem;
+    margin-top: 1.5rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--hair);
+    font-size: 0.74rem;
+    text-transform: uppercase;
+  }
+  .err-links a { color: var(--blue); text-decoration: none; }
+  .err-links a:hover { text-decoration: underline; }
+</style>

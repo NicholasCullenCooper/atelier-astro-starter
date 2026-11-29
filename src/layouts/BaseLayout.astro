@@ -45,6 +45,7 @@ const nav = ['Home', ...sections];
     {ogImage && <meta property="og:image" content={ogImage} />}
     {ogImage && <meta name="twitter:card" content="summary_large_image" />}
     {ogImage && <meta name="twitter:image" content={ogImage} />}
+    <link rel="alternate" type="application/rss+xml" title={preset.pageTitle} href={sitePath('rss.xml')} />
     <script is:inline>
       try {
         const root = document.documentElement;
@@ -110,6 +111,17 @@ const nav = ['Home', ...sections];
     <main id="main" tabindex="-1" data-pagefind-body class="mx-auto max-w-[1440px] px-[clamp(16px,4vw,48px)] pb-16">
       <slot />
     </main>
+    <footer class="site-footer font-mono-arch">
+      <div class="site-footer-inner">
+        <span>{preset.brandName} // 100% STATIC · THEME {siteConfig.theme.toUpperCase()}</span>
+        <nav aria-label="Footer links">
+          <a href={sitePath('about')}>About &amp; Colophon</a>
+          <a href={sitePath('rss.xml')}>RSS</a>
+          <a href={sitePath('blog')}>Blog</a>
+          <a href={sitePath('slides')}>Slides</a>
+        </nav>
+      </div>
+    </footer>
     <SiteSearch />
     <LinkPreview />
     <script>

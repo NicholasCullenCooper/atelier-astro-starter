@@ -1,0 +1,212 @@
+---
+import { getCollection } from 'astro:content';
+import BaseLayout from '../layouts/BaseLayout.astro';
+import SectionHeading from '../components/SectionHeading.astro';
+import { formatDate, sitePath } from '../lib/site';
+import { siteConfig } from '../config/site';
+import { games } from '../data/games';
+import reading from '../data/reading.json';
+import resources from '../data/resources.json';
+
+const posts = (await getCollection('blog')).sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf());
+const decks = (await getCollection('slides')).sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf());
+const latestPost = posts[0];
+const latestBook = [...reading].sort((a, b) => b.date.localeCompare(a.date))[0];
+const { preset } = siteConfig;
+---
+<BaseLayout title={`About & Colophon · ${preset.brandName}`} description="About, current focus (/now), and site colophon.">
+  <SectionHeading title="About & Colophon" description="Current focus, site architecture, and live typography & palette specimens." />
+
+  <div class="about-grid">
+    <!-- BIO / PROFILE SLOT -->
+    <section class="about-card">
+      <div class="about-kicker font-mono-arch">01 // OVERVIEW</div>
+      <h2 class="font-display">Personal Atelier</h2>
+      <p>
+        This is a 100% static personal workshop for long-form interactive essays, live web presentations, browser toys, reading notes, and curated resources.
+      </p>
+      <p class="about-note">
+        Replace this paragraph in <code>src/pages/about.astro</code> with your bio, current role, and contact links.
+      </p>
+    </section>
+
+    <!-- NOW SECTION (DYNAMICALLY LINKED TO LATEST CONTENT) -->
+    <section class="about-card">
+      <div class="about-kicker font-mono-arch">02 // NOW</div>
+      <h2 class="font-display">Currently Tending</h2>
+      <ul class="now-list">
+        {latestPost && (
+          <li>
+            <span class="font-mono-arch now-tag">LATEST ESSAY</span>
+            <a href={sitePath('blog/' + latestPost.id)}>{latestPost.data.title}</a>
+            <small>{formatDate(latestPost.data.date)} · {latestPost.data.stage}</small>
+          </li>
+        )}
+        {latestBook && (
+          <li>
+            <span class="font-mono-arch now-tag">RECENTLY READ</span>
+            <a href={latestBook.url}>{latestBook.title}</a>
+            <small>{latestBook.author} · {formatDate(new Date(latestBook.date))}</small>
+          </li>
+        )}
+        <li>
+          <span class="font-mono-arch now-tag">ACTIVE BUILD</span>
+          <span>Theme <code>{siteConfig.theme}</code> · Hero <code>{siteConfig.hero}</code></span>
+        </li>
+      </ul>
+    </section>
+  </div>
+
+  <!-- SITE TELEMETRY & COLOPHON -->
+  <section class="colophon-section">
+    <div class="about-kicker font-mono-arch">03 // COLOPHON &amp; SITE TELEMETRY</div>
+    <div class="telemetry-strip font-mono-arch">
+      <div><span>ESSAYS</span><strong>{posts.length}</strong></div>
+      <div><span>SLIDE DECKS</span><strong>{decks.length}</strong></div>
+      <div><span>MINI-GAMES</span><strong>{games.length}</strong></div>
+      <div><span>READING LOG</span><strong>{reading.length}</strong></div>
+      <div><span>RESOURCES</span><strong>{resources.length}</strong></div>
+      <div><span>BACKEND</span><strong>0 KB</strong></div>
+    </div>
+
+    <div class="specimen-grid">
+      <div class="specimen-box">
+        <div class="specimen-label font-mono-arch">SELF-HOSTED TYPOGRAPHY (.WOFF2)</div>
+        <div class="font-display specimen-display">Space Grotesk 700</div>
+        <div class="specimen-body">Inter Variable — calm 64-character editorial reading measure with zero external font requests.</div>
+        <div class="font-mono-arch specimen-mono">JetBrains Mono // 0123456789 · COORDINATES &amp; CODE</div>
+      </div>
+
+      <div class="specimen-box">
+        <div class="specimen-label font-mono-arch">ACTIVE PALETTE TOKENS ({siteConfig.theme.toUpperCase()})</div>
+        <div class="swatch-row font-mono-arch">
+          <div class="swatch"><i style="background:var(--bg);border:1px solid var(--hair-strong);"></i><span>--bg</span></div>
+          <div class="swatch"><i style="background:var(--ink);"></i><span>--ink</span></div>
+          <div class="swatch"><i style="background:var(--red);"></i><span>--red</span></div>
+          <div class="swatch"><i style="background:var(--blue);"></i><span>--blue</span></div>
+          <div class="swatch"><i style="background:var(--ochre);"></i><span>--ochre</span></div>
+        </div>
+        <p class="colophon-stack">
+          Built with <strong>Astro 5</strong>, <strong>Tailwind CSS v4</strong>, <strong>React islands</strong>, <strong>Three.js</strong>, <strong>Anime.js v4</strong>, <strong>Motion</strong>, and <strong>Pagefind</strong>. All dependencies are permissive open-source (MIT/Apache/OFL) with zero external trackers or APIs.
+        </p>
+        <div class="colophon-links font-mono-arch">
+          <a href={sitePath('rss.xml')}>RSS Feed ↗</a>
+          <a href={sitePath('blog')}>All Essays →</a>
+          <a href={sitePath('slides')}>Slide Decks →</a>
+        </div>
+      </div>
+    </div>
+  </section>
+</BaseLayout>
+
+<style>
+  .about-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr));
+    gap: 1.5rem;
+    padding-top: 2rem;
+  }
+  .about-card {
+    padding: 1.5rem;
+    border: 1.5px solid var(--hair-strong);
+    background: var(--bg-elev);
+    display: grid;
+    gap: 0.85rem;
+    align-content: start;
+  }
+  .about-kicker {
+    font-size: 0.68rem;
+    color: var(--blue);
+    font-weight: 700;
+    letter-spacing: 0.08em;
+  }
+  .about-card h2 {
+    font-size: clamp(1.5rem, 2.5vw, 2rem);
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+    margin: 0;
+  }
+  .about-card p {
+    margin: 0;
+    color: var(--ink-soft);
+    line-height: 1.62;
+  }
+  .about-note {
+    font-size: 0.84rem;
+    color: var(--mute) !important;
+    border-top: 1px dashed var(--hair-strong);
+    padding-top: 0.75rem;
+  }
+  .about-note code { font-family: 'JetBrains Mono', monospace; color: var(--red); }
+
+  .now-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.85rem;
+  }
+  .now-list li {
+    display: grid;
+    gap: 0.2rem;
+    padding-bottom: 0.75rem;
+    border-bottom: 1px solid var(--hair);
+  }
+  .now-list li:last-child { border-bottom: 0; padding-bottom: 0; }
+  .now-tag { font-size: 0.62rem; color: var(--red); letter-spacing: 0.06em; font-weight: 700; }
+  .now-list a { color: var(--ink); font-weight: 600; text-decoration: underline; text-underline-offset: 0.16em; }
+  .now-list small { color: var(--mute); font-size: 0.78rem; }
+
+  .colophon-section {
+    margin-top: 2.5rem;
+    padding-top: 1.75rem;
+    border-top: 1.5px solid var(--hair-strong);
+    display: grid;
+    gap: 1.25rem;
+  }
+  .telemetry-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+    border: 1.5px solid var(--hair-strong);
+    background: var(--bg);
+  }
+  .telemetry-strip > div {
+    padding: 0.85rem 1rem;
+    border-right: 1px solid var(--hair);
+    border-bottom: 1px solid var(--hair);
+    display: grid;
+    gap: 0.25rem;
+  }
+  .telemetry-strip span { font-size: 0.62rem; color: var(--mute); letter-spacing: 0.08em; }
+  .telemetry-strip strong { font-family: 'Space Grotesk', sans-serif; font-size: 1.75rem; line-height: 1; color: var(--ink); }
+
+  .specimen-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr));
+    gap: 1.5rem;
+  }
+  .specimen-box {
+    padding: 1.35rem;
+    border: 1px solid var(--hair-strong);
+    background: var(--bg-elev);
+    display: grid;
+    gap: 0.85rem;
+    align-content: start;
+  }
+  .specimen-label { font-size: 0.64rem; color: var(--mute); letter-spacing: 0.07em; }
+  .specimen-display { font-size: clamp(1.75rem, 3.2vw, 2.5rem); font-weight: 700; letter-spacing: -0.04em; line-height: 1.05; }
+  .specimen-body { font-size: 0.96rem; line-height: 1.6; color: var(--ink-soft); }
+  .specimen-mono { font-size: 0.76rem; color: var(--blue); }
+
+  .swatch-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.85rem;
+  }
+  .swatch { display: grid; gap: 0.3rem; justify-items: center; font-size: 0.62rem; color: var(--mute); }
+  .swatch i { width: 34px; height: 34px; display: block; border-radius: var(--ui-radius); }
+
+  .colophon-stack { margin: 0; font-size: 0.88rem; line-height: 1.58; color: var(--ink-soft); }
+  .colophon-links { display: flex; flex-wrap: wrap; gap: 0.9rem; font-size: 0.72rem; text-transform: uppercase; }
+  .colophon-links a { color: var(--blue); text-decoration: underline; text-underline-offset: 0.18em; }
+</style>

@@ -1,4 +1,4 @@
-export const sections = ['Blog', 'Slides', 'Games', 'Reading', 'Resources'] as const;
+export const sections = ['Blog', 'Slides', 'Games', 'Reading', 'Resources', 'About'] as const;
 
 export function sitePath(path = '') {
   const base = import.meta.env.BASE_URL.replace(/\/$/, '');
