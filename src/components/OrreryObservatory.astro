@@ -1,0 +1,693 @@
+---
+import { sitePath } from '../lib/site';
+
+interface Props {
+  blogCount: number;
+  slideCount: number;
+  gameCount: number;
+}
+const { blogCount, slideCount, gameCount } = Astro.props;
+
+const stations = [
+  {
+    id: 'helios',
+    code: '01',
+    name: 'Helios Core & Armillary',
+    section: 'Blog & Essays',
+    summary: `${blogCount} interactive essays & field monographs orbiting the incandescent brass sun lamp and meridian gimbal.`,
+    href: sitePath('blog'),
+    cta: 'Open Essays →',
+    accent: '#C98A1C',
+  },
+  {
+    id: 'astrolabe',
+    code: '02',
+    name: 'Celestial Astrolabe',
+    section: 'Slide Decks',
+    summary: `${slideCount} synced dual-window presentations aligned along the outer ecliptic brass track and vernier scale.`,
+    href: sitePath('slides'),
+    cta: 'Open Slides →',
+    accent: '#2A7260',
+  },
+  {
+    id: 'geartrain',
+    code: '03',
+    name: 'Escapement Gear Train',
+    section: 'Static Arcade',
+    summary: `${gameCount} browser puzzles—Sungrid, Cantilever, and Lightwell—driven by interlocking toothed brass reduction gears.`,
+    href: sitePath('games'),
+    cta: 'Play Arcade →',
+    accent: '#B8422C',
+  },
+  {
+    id: 'charts',
+    code: '04',
+    name: 'Ephemeris Index Ring',
+    section: 'Reading List',
+    summary: 'Dated books, margin quotes, and commonplace notes engraved along the stepped mahogany and limestone plinth.',
+    href: sitePath('reading'),
+    cta: 'Open Reading →',
+    accent: '#C98A1C',
+  },
+  {
+    id: 'telescope',
+    code: '05',
+    name: 'Meridian Refractor',
+    section: 'Resources',
+    summary: 'Curated tools, setup notes, and copyable CLI snippets sighted through the cantilevered copper refractor.',
+    href: sitePath('resources'),
+    cta: 'Open Resources →',
+    accent: '#2A7260',
+  },
+];
+---
+<orrery-observatory class="or-stage" data-stations={JSON.stringify(stations)}>
+  <div class="or-topbar font-mono-arch">
+    <div class="or-brand">
+      <span class="or-dot" aria-hidden="true"></span>
+      <span id="orReadout">ORRERY // 1.0× SIDEREAL · MODEL</span>
+    </div>
+
+    <div class="or-modes" role="group" aria-label="Render style">
+      <button type="button" data-or-mode="model" aria-pressed="true">Brass [M]</button>
+      <button type="button" data-or-mode="blueprint" aria-pressed="false">Chart [B]</button>
+      <button type="button" data-or-mode="wireframe" aria-pressed="false">Patent [W]</button>
+    </div>
+
+    <label class="or-speed" title="Adjust clockwork orbital speed">
+      <span>DRIVE</span>
+      <input type="range" id="orSpeedRange" min="0" max="4" step="0.25" value="1" aria-label="Orrery drive speed" />
+    </label>
+
+    <div class="or-utils">
+      <button type="button" data-or-explode aria-pressed="false" title="Explode mechanical layers (E)">Explode [E]</button>
+      <button type="button" data-or-ortho aria-pressed="false" title="Toggle Isometric Axonometric (O)">Ortho [O]</button>
+      <button type="button" data-or-png title="Export high-resolution PNG plate (P)">PNG [P]</button>
+      <button type="button" data-or-reset>Reset [0]</button>
+      <button type="button" data-or-expand aria-pressed="false">Expand</button>
+    </div>
+  </div>
+
+  <div class="or-viewport">
+    <canvas class="or-canvas"></canvas>
+    <p class="or-fallback font-mono-arch" hidden></p>
+
+    <aside class="or-inspector" aria-live="polite">
+      <div class="or-insp-code font-mono-arch" id="orInspCode">INSTRUMENT // ALL ASSEMBLIES</div>
+      <h2 class="or-insp-title font-display" id="orInspTitle">Brass Orrery Observatory</h2>
+      <p class="or-insp-desc" id="orInspDesc">
+        A steampunk horological model of the site. Drag to orbit, scrub the Drive dial, or press 1–5 to inspect each mechanical assembly.
+      </p>
+      <div class="or-insp-actions font-mono-arch">
+        <a id="orInspLink" href={sitePath('blog')} class="or-enter" hidden>Enter Assembly →</a>
+        <button type="button" id="orBackBtn" class="or-back" hidden>← Full Orrery</button>
+      </div>
+    </aside>
+
+    <div class="or-hint font-mono-arch" aria-hidden="true">
+      KEYS 1–5 ASSEMBLIES · E EXPLODE · O ORTHO · B/W MODES · P PNG · DRAG TO ORBIT
+    </div>
+  </div>
+
+  <nav class="or-bar font-mono-arch" aria-label="Orrery assemblies">
+    {stations.map((s) => (
+      <button type="button" class="or-bar-btn" data-station-select={s.id} aria-pressed="false">
+        <span class="or-bar-num" style={`color:${s.accent};`}>{s.code}</span>
+        <span class="or-bar-meta">
+          <strong>{s.name}</strong>
+          <small>{s.section}</small>
+        </span>
+      </button>
+    ))}
+  </nav>
+</orrery-observatory>
+
+<script>
+  import { createArchitecturalStage, type CameraPreset, type StageController } from '../lib/three/stage';
+  import { makeBrassTexture, makeLimestoneTexture, makeTimberTexture, makeGlowSpriteTexture } from '../lib/three/textures';
+  import { addOutlinedMesh, createCardinalCompass, createGearMesh, registerExplodable, type ExplodableEntry } from '../lib/three/primitives';
+
+  interface StationMeta {
+    id: string;
+    code: string;
+    name: string;
+    section: string;
+    summary: string;
+    href: string;
+    cta: string;
+    accent: string;
+  }
+
+  type RenderMode = 'model' | 'blueprint' | 'wireframe';
+
+  class OrreryObservatory extends HTMLElement {
+    private controller?: AbortController;
+    private rafId: number | null = null;
+    private stage?: StageController;
+
+    connectedCallback() {
+      this.controller?.abort();
+      const controller = new AbortController();
+      this.controller = controller;
+      void this.initScene(controller.signal);
+    }
+
+    disconnectedCallback() {
+      if (this.rafId !== null) {
+        cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+      this.stage?.dispose();
+      this.stage = undefined;
+      document.body.style.overflow = '';
+      this.controller?.abort();
+    }
+
+    private async initScene(signal: AbortSignal) {
+      const canvas = this.querySelector<HTMLCanvasElement>('.or-canvas');
+      const fallback = this.querySelector<HTMLElement>('.or-fallback');
+      const readout = this.querySelector<HTMLElement>('#orReadout');
+      const speedRange = this.querySelector<HTMLInputElement>('#orSpeedRange');
+      const modeBtns = [...this.querySelectorAll<HTMLButtonElement>('[data-or-mode]')];
+      const explodeBtn = this.querySelector<HTMLButtonElement>('[data-or-explode]');
+      const orthoBtn = this.querySelector<HTMLButtonElement>('[data-or-ortho]');
+      const pngBtn = this.querySelector<HTMLButtonElement>('[data-or-png]');
+      const resetBtn = this.querySelector<HTMLButtonElement>('[data-or-reset]');
+      const expandBtn = this.querySelector<HTMLButtonElement>('[data-or-expand]');
+      const inspCode = this.querySelector<HTMLElement>('#orInspCode');
+      const inspTitle = this.querySelector<HTMLElement>('#orInspTitle');
+      const inspDesc = this.querySelector<HTMLElement>('#orInspDesc');
+      const inspLink = this.querySelector<HTMLAnchorElement>('#orInspLink');
+      const backBtn = this.querySelector<HTMLButtonElement>('#orBackBtn');
+      const barBtns = [...this.querySelectorAll<HTMLButtonElement>('[data-station-select]')];
+
+      if (!canvas || !fallback) return;
+      const stations: StationMeta[] = JSON.parse(this.dataset.stations || '[]');
+      const stationMap = new Map(stations.map((s) => [s.id, s]));
+
+      let THREE: typeof import('three');
+      try {
+        THREE = await import('three');
+      } catch {
+        fallback.hidden = false;
+        fallback.textContent = 'Run "npm install" to enable the 3D Orrery Observatory.';
+        return;
+      }
+      if (signal.aborted) return;
+
+      const VIEWS: Record<string, CameraPreset> = {
+        overview: { th: 0.62, ph: 1.02, r: 19.5, look: [0, 2.2, 0] },
+        helios: { th: 0.45, ph: 0.96, r: 9.8, look: [0, 3.8, 0] },
+        astrolabe: { th: 1.15, ph: 0.88, r: 13.8, look: [0, 3.1, 0] },
+        geartrain: { th: -0.45, ph: 0.82, r: 10.6, look: [0, 1.35, 0] },
+        charts: { th: 0.15, ph: 1.08, r: 12.2, look: [0, 0.7, 2.6] },
+        telescope: { th: -0.95, ph: 1.0, r: 10.2, look: [-4.2, 2.6, -2.4] },
+      };
+
+      let selectedId: string | null = null;
+      let hoveredId: string | null = null;
+      let focusStationRef: (id: string | null) => void = () => {};
+
+      let stage: StageController;
+      try {
+        stage = createArchitecturalStage(
+          THREE,
+          canvas,
+          signal,
+          {
+            fov: 30,
+            initialView: VIEWS.overview,
+            minRadius: 8.5,
+            maxRadius: 30,
+            autoRotateSpeed: 0.00028,
+          },
+          () => {
+            if (!hoveredId) {
+              if (selectedId) focusStationRef(null);
+              return;
+            }
+            if (selectedId === hoveredId) {
+              const s = stationMap.get(hoveredId);
+              if (s) window.location.href = s.href;
+              return;
+            }
+            focusStationRef(hoveredId);
+          }
+        );
+      } catch {
+        fallback.hidden = false;
+        fallback.textContent = 'WebGL is unavailable on this device. Use the assembly links below.';
+        return;
+      }
+      this.stage = stage;
+
+      const { renderer, scene, world } = stage;
+      const bgModel = new THREE.Color(0x161412);
+      const bgBlueprint = new THREE.Color(0x0b2550);
+      const bgWire = new THREE.Color(0xf4f0e6);
+      scene.background = bgModel.clone();
+      scene.fog = new THREE.FogExp2(0x161412, 0.014);
+
+      // Lighting: warm observatory key + incandescent central Helios point light + cool moonlight rim
+      const hemi = new THREE.HemisphereLight(0xffe6ba, 0x201c19, 0.78);
+      scene.add(hemi);
+
+      const keyLight = new THREE.DirectionalLight(0xffdfad, 1.55);
+      keyLight.position.set(12, 20, 14);
+      keyLight.castShadow = true;
+      keyLight.shadow.mapSize.set(2048, 2048);
+      const sd = 14;
+      keyLight.shadow.camera.left = -sd;
+      keyLight.shadow.camera.right = sd;
+      keyLight.shadow.camera.top = sd;
+      keyLight.shadow.camera.bottom = -sd;
+      keyLight.shadow.bias = -0.0005;
+      scene.add(keyLight);
+
+      const rimLight = new THREE.DirectionalLight(0x5da9b8, 0.45);
+      rimLight.position.set(-14, 9, -12);
+      scene.add(rimLight);
+
+      const sunCoreLight = new THREE.PointLight(0xffb648, 3.2, 20, 1.4);
+      sunCoreLight.position.set(0, 4.1, 0);
+      scene.add(sunCoreLight);
+
+      // Procedural textures
+      const brassTex = makeBrassTexture(THREE, 2, 2);
+      const stoneTex = makeLimestoneTexture(THREE, 2, 2);
+      const woodTex = makeTimberTexture(THREE, 2, 2);
+      const glowTex = makeGlowSpriteTexture(THREE);
+
+      // Shared swappable materials
+      const edgeMat = new THREE.LineBasicMaterial({ color: 0x3b2a14, transparent: true, opacity: 0.42 });
+      const guideMat = new THREE.LineDashedMaterial({ color: 0xdca030, dashSize: 0.25, gapSize: 0.18, transparent: true, opacity: 0 });
+
+      const brassMat = new THREE.MeshStandardMaterial({ map: brassTex, roughness: 0.3, metalness: 0.78, polygonOffset: true, polygonOffsetFactor: 1 });
+      const copperMat = new THREE.MeshStandardMaterial({ color: 0x2c7a66, roughness: 0.42, metalness: 0.56, polygonOffset: true, polygonOffsetFactor: 1 });
+      const bronzeMat = new THREE.MeshStandardMaterial({ color: 0x6e472b, roughness: 0.46, metalness: 0.62, polygonOffset: true, polygonOffsetFactor: 1 });
+      const mahoganyMat = new THREE.MeshStandardMaterial({ map: woodTex, color: 0x6b3e26, roughness: 0.72, metalness: 0.08, polygonOffset: true, polygonOffsetFactor: 1 });
+      const stoneMat = new THREE.MeshStandardMaterial({ map: stoneTex, color: 0x9c9282, roughness: 0.9, metalness: 0.04, polygonOffset: true, polygonOffsetFactor: 1 });
+      const sunMat = new THREE.MeshStandardMaterial({ color: 0xffd170, emissive: 0xff9b26, emissiveIntensity: 1.4, roughness: 0.22 });
+      const rubyMat = new THREE.MeshStandardMaterial({ color: 0xc44530, roughness: 0.34, metalness: 0.45 });
+
+      const swappableMats = [
+        { mat: brassMat, modelHex: 0xffffff, map: brassTex, bpHex: 0x1e56a0, wireHex: 0xf4f0e6 },
+        { mat: copperMat, modelHex: 0x2c7a66, map: null, bpHex: 0x164180, wireHex: 0xf4f0e6 },
+        { mat: bronzeMat, modelHex: 0x6e472b, map: null, bpHex: 0x12386e, wireHex: 0xf4f0e6 },
+        { mat: mahoganyMat, modelHex: 0x6b3e26, map: woodTex, bpHex: 0x0f3160, wireHex: 0xf4f0e6 },
+        { mat: stoneMat, modelHex: 0x9c9282, map: stoneTex, bpHex: 0x153e78, wireHex: 0xf4f0e6 },
+        { mat: rubyMat, modelHex: 0xc44530, map: null, bpHex: 0x2d6bc4, wireHex: 0xf4f0e6 },
+      ];
+
+      // Survey compass base ring
+      const compass = createCardinalCompass(THREE, world, 8.6);
+      compass.ringMat.color.setHex(0xc99638);
+      compass.ringMat.opacity = 0.42;
+      compass.tickMat.color.setHex(0xe05a3c);
+      compass.tickMat.opacity = 0.75;
+
+      const hitMeshes: import('three').Object3D[] = [];
+      const explodables: ExplodableEntry[] = [];
+      const tagStation = (obj: import('three').Object3D, id: string) => {
+        obj.traverse((child) => {
+          if ((child as import('three').Mesh).isMesh) {
+            child.userData = { stationId: id };
+            hitMeshes.push(child);
+          }
+        });
+      };
+
+      // ===== 04 · EPHEMERIS OCTAGONAL PLINTH (Reading List) =====
+      const chartsGroup = new THREE.Group();
+      addOutlinedMesh(THREE, chartsGroup, new THREE.CylinderGeometry(7.2, 7.6, 0.52, 8), stoneMat, [0, 0.26, 0], edgeMat);
+      addOutlinedMesh(THREE, chartsGroup, new THREE.CylinderGeometry(6.1, 6.4, 0.48, 16), mahoganyMat, [0, 0.76, 0], edgeMat);
+      // Engraved zodiac brass rim
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(6.18, 0.09, 10, 48), brassMat);
+      rim.rotation.x = Math.PI / 2;
+      rim.position.y = 1.02;
+      chartsGroup.add(rim);
+      // 12 brass hour-marker studs
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        addOutlinedMesh(THREE, chartsGroup, new THREE.CylinderGeometry(0.12, 0.14, 0.18, 8), brassMat, [Math.cos(a) * 5.7, 1.08, Math.sin(a) * 5.7], edgeMat);
+      }
+      world.add(chartsGroup);
+      tagStation(chartsGroup, 'charts');
+
+      // ===== 03 · ESCAPEMENT GEAR TRAIN (Static Arcade) =====
+      const gearGroup = new THREE.Group();
+      gearGroup.position.y = 1.28;
+      const mainGear = createGearMesh(THREE, 3.2, 24, 0.22, brassMat, edgeMat);
+      const gearB = createGearMesh(THREE, 1.65, 14, 0.22, bronzeMat, edgeMat);
+      gearB.position.set(4.52, 0.04, 0);
+      const gearC = createGearMesh(THREE, 1.45, 12, 0.22, copperMat, edgeMat);
+      gearC.position.set(-3.45, 0.04, 2.75);
+      const gearD = createGearMesh(THREE, 1.2, 10, 0.22, brassMat, edgeMat);
+      gearD.position.set(0.4, 0.28, -4.15);
+      // Central drive spindle
+      addOutlinedMesh(THREE, gearGroup, new THREE.CylinderGeometry(0.32, 0.46, 2.9, 12), bronzeMat, [0, 1.4, 0], edgeMat);
+      gearGroup.add(mainGear, gearB, gearC, gearD);
+      world.add(gearGroup);
+      tagStation(gearGroup, 'geartrain');
+      registerExplodable(THREE, explodables, gearGroup, 0.9, world, guideMat, [[0, 0], [4.52, 0]]);
+
+      // ===== 01 · HELIOS CORE & ARMILLARY GIMBAL (Blog & Essays) =====
+      const heliosGroup = new THREE.Group();
+      heliosGroup.position.y = 4.1;
+      const sunOrb = new THREE.Mesh(new THREE.SphereGeometry(0.82, 28, 28), sunMat);
+      heliosGroup.add(sunOrb);
+      const sunHaloSprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({ map: glowTex, color: 0xffc864, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false })
+      );
+      sunHaloSprite.scale.setScalar(3.4);
+      heliosGroup.add(sunHaloSprite);
+
+      const gimbalOuter = new THREE.Group();
+      const ringA = new THREE.Mesh(new THREE.TorusGeometry(1.75, 0.06, 10, 48), brassMat);
+      const ringB = new THREE.Mesh(new THREE.TorusGeometry(1.52, 0.048, 10, 48), copperMat);
+      ringB.rotation.x = Math.PI / 2;
+      const ringC = new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.04, 10, 48), brassMat);
+      ringC.rotation.y = Math.PI / 3;
+      gimbalOuter.add(ringA, ringB, ringC);
+      heliosGroup.add(gimbalOuter);
+      world.add(heliosGroup);
+      tagStation(heliosGroup, 'helios');
+      registerExplodable(THREE, explodables, heliosGroup, 2.35, world, guideMat, [[1.75, 0], [-1.75, 0]]);
+
+      // ===== 02 · CELESTIAL ASTROLABE & ORBITING PLANETS (Slide Decks) =====
+      const astrolabeGroup = new THREE.Group();
+      astrolabeGroup.position.y = 2.85;
+      const eclipticRing = new THREE.Mesh(new THREE.TorusGeometry(4.95, 0.09, 10, 64), brassMat);
+      eclipticRing.rotation.x = Math.PI / 2;
+      astrolabeGroup.add(eclipticRing);
+
+      // 4 arched brass support struts
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+        const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 2.1, 8), bronzeMat);
+        strut.position.set(Math.cos(a) * 4.95, -0.95, Math.sin(a) * 4.95);
+        astrolabeGroup.add(strut);
+      }
+
+      const orbits: Array<{ pivot: import('three').Group; speed: number; moonPivot?: import('three').Group }> = [];
+      const planetSpecs = [
+        { r: 2.35, size: 0.28, y: 0.55, speed: 0.92, mat: rubyMat, hasRing: false, hasMoon: false },
+        { r: 3.45, size: 0.42, y: 0.22, speed: 0.56, mat: copperMat, hasRing: true, hasMoon: true },
+        { r: 4.55, size: 0.36, y: 0.85, speed: 0.34, mat: brassMat, hasRing: false, hasMoon: true },
+      ];
+      planetSpecs.forEach((ps, idx) => {
+        const pivot = new THREE.Group();
+        pivot.rotation.y = idx * 2.1;
+        // Cantilevered brass clockwork arm
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(ps.r, 0.08, 0.14), brassMat);
+        arm.position.set(ps.r / 2, ps.y - 0.55, 0);
+        const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.65, 8), bronzeMat);
+        stalk.position.set(ps.r, ps.y - 0.25, 0);
+        const planet = new THREE.Mesh(new THREE.SphereGeometry(ps.size, 20, 20), ps.mat);
+        planet.position.set(ps.r, ps.y, 0);
+        pivot.add(arm, stalk, planet);
+
+        if (ps.hasRing) {
+          const satRing = new THREE.Mesh(new THREE.TorusGeometry(ps.size * 1.65, 0.035, 8, 32), brassMat);
+          satRing.rotation.x = Math.PI * 0.42;
+          satRing.position.copy(planet.position);
+          pivot.add(satRing);
+        }
+        let moonPivot: import('three').Group | undefined;
+        if (ps.hasMoon) {
+          moonPivot = new THREE.Group();
+          moonPivot.position.copy(planet.position);
+          const moon = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 12), stoneMat);
+          moon.position.set(ps.size + 0.36, 0.08, 0);
+          moonPivot.add(moon);
+          pivot.add(moonPivot);
+        }
+        astrolabeGroup.add(pivot);
+        orbits.push({ pivot, speed: ps.speed, moonPivot });
+      });
+
+      world.add(astrolabeGroup);
+      tagStation(astrolabeGroup, 'astrolabe');
+      registerExplodable(THREE, explodables, astrolabeGroup, 1.85, world, guideMat, [[4.95, 0], [-4.95, 0]]);
+
+      // ===== 05 · MERIDIAN REFRACTOR TELESCOPE (Resources) =====
+      const teleGroup = new THREE.Group();
+      teleGroup.position.set(-4.35, 1.05, -2.55);
+      teleGroup.rotation.y = 0.58;
+      addOutlinedMesh(THREE, teleGroup, new THREE.CylinderGeometry(0.55, 0.72, 1.35, 10), stoneMat, [0, 0.68, 0], edgeMat);
+      addOutlinedMesh(THREE, teleGroup, new THREE.CylinderGeometry(0.14, 0.18, 0.95, 10), bronzeMat, [0, 1.55, 0], edgeMat);
+      const tubeGroup = new THREE.Group();
+      tubeGroup.position.set(0, 2.05, 0);
+      tubeGroup.rotation.z = -0.52;
+      addOutlinedMesh(THREE, tubeGroup, new THREE.CylinderGeometry(0.28, 0.2, 2.85, 16), copperMat, [0, 0, 0], edgeMat);
+      addOutlinedMesh(THREE, tubeGroup, new THREE.CylinderGeometry(0.32, 0.32, 0.24, 16), brassMat, [0, 1.35, 0], edgeMat);
+      addOutlinedMesh(THREE, tubeGroup, new THREE.CylinderGeometry(0.12, 0.14, 0.45, 12), brassMat, [0, -1.55, 0], edgeMat);
+      teleGroup.add(tubeGroup);
+      world.add(teleGroup);
+      tagStation(teleGroup, 'telescope');
+      registerExplodable(THREE, explodables, teleGroup, 1.1, world, guideMat, [[-4.35, -2.55]]);
+
+      // Ambient observatory stardust motes
+      const moteMat = new THREE.SpriteMaterial({ map: glowTex, color: 0xffe49c, transparent: true, opacity: 0.42, blending: THREE.AdditiveBlending, depthWrite: false });
+      const motes: Array<{ sp: import('three').Sprite; base: import('three').Vector3; phase: number }> = [];
+      for (let i = 0; i < 24; i++) {
+        const sp = new THREE.Sprite(moteMat);
+        const a = (i / 24) * Math.PI * 2;
+        const r = 3.2 + (i % 5) * 1.45;
+        const base = new THREE.Vector3(Math.cos(a) * r, 1.6 + (i % 4) * 1.35, Math.sin(a) * r);
+        sp.position.copy(base);
+        sp.scale.setScalar(0.22);
+        world.add(sp);
+        motes.push({ sp, base, phase: i * 0.65 });
+      }
+
+      // ===== CONTROLS & MODE SWAPPING =====
+      let mode: RenderMode = 'model';
+      let exploded = false;
+      let explodeProg = 0;
+      let driveSpeed = 1.0;
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      stage.setAutoRotatePaused(reducedMotion);
+
+      const updateReadout = () => {
+        if (!readout) return;
+        const proj = stage.isOrtho() ? 'ORTHO' : 'PERSP';
+        readout.textContent = `ORRERY // ${driveSpeed.toFixed(2)}× SIDEREAL · ${mode.toUpperCase()} · ${proj}`;
+      };
+
+      const applyMode = (next: RenderMode) => {
+        mode = next;
+        modeBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.orMode === mode)));
+        const bg = mode === 'blueprint' ? bgBlueprint : mode === 'wireframe' ? bgWire : bgModel;
+        scene.background = bg.clone();
+        if (scene.fog instanceof THREE.FogExp2) scene.fog.color.copy(bg);
+
+        edgeMat.color.setHex(mode === 'blueprint' ? 0xcfe4ff : mode === 'wireframe' ? 0x141413 : 0x3b2a14);
+        edgeMat.opacity = mode === 'model' ? 0.38 : 0.9;
+        compass.ringMat.color.setHex(mode === 'blueprint' ? 0x7db3ff : mode === 'wireframe' ? 0x1648c4 : 0xc99638);
+        sunHaloSprite.visible = mode === 'model';
+        moteMat.opacity = mode === 'model' ? 0.42 : 0;
+
+        swappableMats.forEach(({ mat, modelHex, map, bpHex, wireHex }) => {
+          mat.map = mode === 'model' ? map : null;
+          mat.color.setHex(mode === 'blueprint' ? bpHex : mode === 'wireframe' ? wireHex : modelHex);
+          mat.needsUpdate = true;
+        });
+        updateReadout();
+      };
+
+      const updateInspector = () => {
+        const s = selectedId ? stationMap.get(selectedId) : hoveredId ? stationMap.get(hoveredId) : null;
+        if (s) {
+          if (inspCode) inspCode.textContent = `${s.code} // ${s.section.toUpperCase()}`;
+          if (inspTitle) inspTitle.textContent = s.name;
+          if (inspDesc) inspDesc.textContent = s.summary;
+          if (inspLink) {
+            inspLink.href = s.href;
+            inspLink.textContent = s.cta;
+            inspLink.hidden = false;
+            inspLink.style.background = s.accent;
+          }
+          if (backBtn) backBtn.hidden = !selectedId;
+        } else {
+          if (inspCode) inspCode.textContent = 'INSTRUMENT // ALL ASSEMBLIES';
+          if (inspTitle) inspTitle.textContent = 'Brass Orrery Observatory';
+          if (inspDesc) {
+            inspDesc.textContent = 'A steampunk horological model of the site. Drag to orbit, scrub the Drive dial, or press 1–5 to inspect each mechanical assembly.';
+          }
+          if (inspLink) inspLink.hidden = true;
+          if (backBtn) backBtn.hidden = true;
+        }
+        barBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.stationSelect === selectedId)));
+      };
+
+      const focusStation = (id: string | null) => {
+        selectedId = id;
+        stage.focusView(id && VIEWS[id] ? VIEWS[id] : VIEWS.overview);
+        stage.setAutoRotatePaused(Boolean(id) || reducedMotion);
+        updateInspector();
+      };
+      focusStationRef = focusStation;
+
+      const toggleExplode = () => {
+        exploded = !exploded;
+        explodeBtn?.setAttribute('aria-pressed', String(exploded));
+      };
+
+      const toggleOrtho = () => {
+        const next = !stage.isOrtho();
+        stage.setOrtho(next);
+        orthoBtn?.setAttribute('aria-pressed', String(next));
+        updateReadout();
+      };
+
+      modeBtns.forEach((b) => b.addEventListener('click', () => applyMode((b.dataset.orMode as RenderMode) || 'model'), { signal }));
+      speedRange?.addEventListener('input', () => {
+        driveSpeed = Number(speedRange.value);
+        updateReadout();
+      }, { signal });
+      explodeBtn?.addEventListener('click', toggleExplode, { signal });
+      orthoBtn?.addEventListener('click', toggleOrtho, { signal });
+      pngBtn?.addEventListener('click', () => stage.exportPng('orrery-observatory.png'), { signal });
+      resetBtn?.addEventListener('click', () => focusStation(null), { signal });
+      backBtn?.addEventListener('click', () => focusStation(null), { signal });
+      barBtns.forEach((b) => {
+        b.addEventListener('click', () => {
+          const id = b.dataset.stationSelect || null;
+          if (id && selectedId === id) {
+            const s = stationMap.get(id);
+            if (s) window.location.href = s.href;
+            return;
+          }
+          focusStation(id);
+        }, { signal });
+      });
+
+      const setFullscreen = (active: boolean) => {
+        this.classList.toggle('is-fullscreen', active);
+        expandBtn?.setAttribute('aria-pressed', String(active));
+        if (expandBtn) expandBtn.textContent = active ? 'Exit' : 'Expand';
+        document.body.style.overflow = active ? 'hidden' : '';
+        stage.resize();
+      };
+      expandBtn?.addEventListener('click', () => setFullscreen(!this.classList.contains('is-fullscreen')), { signal });
+
+      document.addEventListener('keydown', (e) => {
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        if (e.target instanceof Element && e.target.closest('input, textarea, select, dialog[open]')) return;
+        const k = e.key.toLowerCase();
+        if (k === 'escape') {
+          if (this.classList.contains('is-fullscreen')) setFullscreen(false);
+          else if (selectedId) focusStation(null);
+        } else if (k === '0') focusStation(null);
+        else if (k === 'm') applyMode('model');
+        else if (k === 'b') applyMode('blueprint');
+        else if (k === 'w') applyMode('wireframe');
+        else if (k === 'e') toggleExplode();
+        else if (k === 'o') toggleOrtho();
+        else if (k === 'p') stage.exportPng('orrery-observatory.png');
+        else if (k >= '1' && k <= '5') {
+          const s = stations[Number(k) - 1];
+          if (s) focusStation(s.id);
+        }
+      }, { signal });
+
+      // Animation loop
+      let simTime = 0;
+      let lastTs = performance.now();
+
+      const animateFrame = (now: number) => {
+        if (signal.aborted) return;
+        const dt = Math.min(0.05, (now - lastTs) / 1000);
+        lastTs = now;
+
+        if (!reducedMotion) {
+          simTime += dt * driveSpeed;
+          mainGear.rotation.y = simTime * 0.45;
+          gearB.rotation.y = -simTime * 0.77;
+          gearC.rotation.y = -simTime * 0.9;
+          gearD.rotation.y = simTime * 1.08;
+
+          gimbalOuter.rotation.y = simTime * 0.35;
+          gimbalOuter.rotation.x = Math.sin(simTime * 0.25) * 0.28;
+          sunCoreLight.intensity = 3.0 + Math.sin(now * 0.003) * 0.35;
+
+          orbits.forEach((o) => {
+            o.pivot.rotation.y += dt * driveSpeed * o.speed;
+            if (o.moonPivot) o.moonPivot.rotation.y += dt * driveSpeed * o.speed * 3.1;
+          });
+
+          tubeGroup.rotation.z = -0.52 + Math.sin(simTime * 0.4) * 0.08;
+
+          motes.forEach((m) => {
+            m.sp.position.y = m.base.y + Math.sin(now * 0.0012 + m.phase) * 0.25;
+          });
+        }
+
+        // Smooth explode interpolation
+        explodeProg += ((exploded ? 1 : 0) - explodeProg) * (reducedMotion ? 1 : 0.1);
+        guideMat.opacity = explodeProg * 0.55;
+        explodables.forEach((ex) => {
+          ex.obj.position.y = ex.restY + ex.lift * explodeProg;
+        });
+
+        stage.updateCamera(reducedMotion ? 1 : 0.085);
+
+        const hit = stage.pickHit(hitMeshes);
+        const nextHover = (hit?.object?.userData?.stationId as string | undefined) || null;
+        if (nextHover !== hoveredId) {
+          hoveredId = nextHover;
+          canvas.style.cursor = hoveredId ? 'pointer' : 'grab';
+          if (!selectedId) updateInspector();
+        }
+
+        renderer.render(scene, stage.getActiveCamera());
+        this.rafId = requestAnimationFrame(animateFrame);
+      };
+
+      applyMode('model');
+      updateInspector();
+      this.rafId = requestAnimationFrame(animateFrame);
+    }
+  }
+
+  if (!customElements.get('orrery-observatory')) {
+    customElements.define('orrery-observatory', OrreryObservatory);
+  }
+</script>
+
+<style>
+  .or-stage { display: flex; flex-direction: column; border: 1.5px solid var(--hair-strong); background: var(--bg-elev); margin-top: 1.1rem; }
+  .or-stage.is-fullscreen { position: fixed; inset: 0; z-index: 80; margin-top: 0; border: 0; }
+  .or-topbar { display: flex; justify-content: space-between; align-items: center; gap: 0.6rem 1rem; flex-wrap: wrap; padding: 0.6rem 1rem; border-bottom: 1px solid var(--hair-strong); background: var(--bg); font-size: 0.68rem; letter-spacing: 0.04em; }
+  .or-brand { display: flex; align-items: center; gap: 0.5rem; font-weight: 700; color: var(--ochre); }
+  .or-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ochre); display: inline-block; }
+  .or-modes, .or-utils { display: flex; gap: 0.3rem; flex-wrap: wrap; }
+  .or-speed { display: inline-flex; align-items: center; gap: 0.45rem; color: var(--mute); font-size: 0.65rem; }
+  .or-speed input[type='range'] { width: 5.5rem; accent-color: var(--ochre); cursor: pointer; }
+  .or-topbar button { font-size: 0.66rem; text-transform: uppercase; padding: 0.25rem 0.58rem; border: 1px solid var(--hair); color: var(--ink-soft); }
+  .or-topbar button[aria-pressed='true'] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  .or-viewport { position: relative; height: clamp(450px, 66vh, 680px); min-height: 0; overflow: hidden; }
+  .or-stage.is-fullscreen .or-viewport { flex: 1; height: auto; }
+  .or-canvas { width: 100%; height: 100%; display: block; cursor: grab; }
+  .or-fallback { position: absolute; inset: 0; display: grid; place-items: center; padding: 2rem; color: var(--red); }
+  .or-inspector { position: absolute; top: 1rem; left: 1rem; max-width: min(21rem, calc(100% - 2rem)); padding: 1rem 1.1rem; background: color-mix(in srgb, var(--bg) 90%, transparent); backdrop-filter: blur(10px); border: 1px solid var(--hair-strong); border-top: 3px solid var(--ochre); }
+  .or-insp-code { font-size: 0.66rem; color: var(--ochre); font-weight: 700; letter-spacing: 0.05em; }
+  .or-insp-title { font-size: 1.42rem; line-height: 1.1; letter-spacing: -0.025em; margin: 0.28rem 0 0.42rem; font-weight: 700; }
+  .or-insp-desc { font-size: 0.84rem; line-height: 1.48; color: var(--ink-soft); margin: 0; }
+  .or-insp-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.85rem; }
+  .or-enter { display: inline-block; padding: 0.42rem 0.85rem; font-size: 0.7rem; font-weight: 600; text-transform: uppercase; color: #fff; text-decoration: none; }
+  .or-back { padding: 0.42rem 0.75rem; font-size: 0.7rem; text-transform: uppercase; border: 1px solid var(--hair-strong); color: var(--ink); }
+  .or-hint { position: absolute; right: 1rem; bottom: 0.75rem; font-size: 0.64rem; color: rgba(246, 240, 226, 0.78); background: rgba(16, 14, 12, 0.55); padding: 0.24rem 0.58rem; pointer-events: none; }
+  .or-bar { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); border-top: 1px solid var(--hair-strong); background: var(--bg); }
+  .or-bar-btn { display: flex; align-items: baseline; gap: 0.55rem; text-align: left; padding: 0.85rem 1rem; border-right: 1px solid var(--hair); }
+  .or-bar-btn:last-child { border-right: 0; }
+  .or-bar-btn:hover, .or-bar-btn[aria-pressed='true'] { background: var(--bg-elev); }
+  .or-bar-btn[aria-pressed='true'] { box-shadow: inset 0 3px 0 var(--ochre); }
+  .or-bar-num { font-size: 0.74rem; font-weight: 700; }
+  .or-bar-meta { display: flex; flex-direction: column; min-width: 0; }
+  .or-bar-meta strong { font-family: 'Space Grotesk', sans-serif; font-size: 0.9rem; font-weight: 700; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .or-bar-meta small { font-size: 0.64rem; color: var(--mute); text-transform: uppercase; }
+  @media (max-width: 56rem) { .or-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); } .or-bar-btn { border-bottom: 1px solid var(--hair); } .or-hint { display: none; } }
+  @media (max-width: 34rem) { .or-bar { grid-template-columns: 1fr; } .or-inspector { position: static; max-width: none; border-left: 0; border-right: 0; border-bottom: 0; } .or-viewport { height: 370px; } }
+</style>

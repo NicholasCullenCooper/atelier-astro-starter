@@ -148,3 +148,106 @@ export function makeGlowSpriteTexture(THREE: THREE) {
     ctx.fillRect(0, 0, w, h);
   });
 }
+
+export function makeBrassTexture(THREE: THREE, repeatX = 2, repeatY = 2) {
+  return buildCanvasTexture(
+    THREE,
+    256,
+    256,
+    (ctx, w, h) => {
+      const grad = ctx.createLinearGradient(0, 0, w, h);
+      grad.addColorStop(0, '#cfa048');
+      grad.addColorStop(0.5, '#b8842c');
+      grad.addColorStop(1, '#9c6b1f');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+      // Fine brushed lathe lines
+      for (let y = 0; y < h; y += 2) {
+        const a = 0.04 + ((y * 17) % 10) * 0.008;
+        ctx.fillStyle = y % 4 === 0 ? `rgba(255, 240, 195, ${a})` : `rgba(55, 34, 8, ${a})`;
+        ctx.fillRect(0, y, w, 1);
+      }
+      // Subtle riveted plate seam
+      ctx.strokeStyle = 'rgba(54, 34, 10, 0.35)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(4, 4, w - 8, h - 8);
+      ctx.fillStyle = 'rgba(255, 234, 178, 0.55)';
+      for (const [rx, ry] of [[16, 16], [w - 16, 16], [16, h - 16], [w - 16, h - 16]]) {
+        ctx.beginPath();
+        ctx.arc(rx, ry, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    },
+    repeatX,
+    repeatY
+  );
+}
+
+export function makeConcreteTexture(THREE: THREE, repeatX = 2, repeatY = 2) {
+  return buildCanvasTexture(
+    THREE,
+    256,
+    256,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#c8c4bc';
+      ctx.fillRect(0, 0, w, h);
+      // Board-formed Béton Brut horizontal timber shuttering bands
+      const boards = 8;
+      const bh = h / boards;
+      for (let i = 0; i < boards; i++) {
+        const v = 188 + ((i * 19) % 18) - 9;
+        ctx.fillStyle = `rgb(${v + 2}, ${v}, ${v - 4})`;
+        ctx.fillRect(0, i * bh, w, bh - 1.5);
+        ctx.fillStyle = 'rgba(28, 28, 26, 0.22)';
+        ctx.fillRect(0, (i + 1) * bh - 1.5, w, 1.5);
+      }
+      // Aggregate speckle
+      ctx.fillStyle = 'rgba(24, 24, 22, 0.05)';
+      for (let i = 0; i < 600; i++) {
+        ctx.fillRect((i * 89) % w, (i * 151) % h, 2, 2);
+      }
+      // Architectural tie-rod cone holes
+      ctx.fillStyle = 'rgba(30, 30, 28, 0.42)';
+      for (const ry of [bh * 1.5, bh * 5.5]) {
+        for (const rx of [w * 0.25, w * 0.75]) {
+          ctx.beginPath();
+          ctx.arc(rx, ry, 4.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    },
+    repeatX,
+    repeatY
+  );
+}
+
+export function makeHalftonePlateTexture(THREE: THREE, repeatX = 1, repeatY = 1) {
+  return buildCanvasTexture(
+    THREE,
+    256,
+    256,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#f2ede2';
+      ctx.fillRect(0, 0, w, h);
+      // Swiss halftone dot matrix gradient
+      ctx.fillStyle = '#141413';
+      const step = 12;
+      for (let y = 18; y < h - 18; y += step) {
+        for (let x = 18; x < w - 18; x += step) {
+          const r = 1.2 + (x / w) * 3.1;
+          ctx.beginPath();
+          ctx.arc(x, y, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      // Vermilion registration bar + crop marks
+      ctx.fillStyle = '#d63324';
+      ctx.fillRect(16, 16, w - 32, 10);
+      ctx.strokeStyle = '#1648c4';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(10, 10, w - 20, h - 20);
+    },
+    repeatX,
+    repeatY
+  );
+}

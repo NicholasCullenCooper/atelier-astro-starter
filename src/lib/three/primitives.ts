@@ -132,3 +132,48 @@ export function createHeliodonRig(THREE: THREE, scene: ThreeNS.Scene, arcRadius 
 
   return { group, arcMat, sunMarker, sunMarkerMat, setSunAngle };
 }
+
+export function createGearMesh(
+  THREE: THREE,
+  outerRadius: number,
+  teeth: number,
+  thickness: number,
+  mat: ThreeNS.Material,
+  edgeMat?: ThreeNS.LineBasicMaterial
+) {
+  const innerR = outerRadius * 0.86;
+  const shape = new THREE.Shape();
+  const step = (Math.PI * 2) / teeth;
+  for (let i = 0; i < teeth; i++) {
+    const a0 = i * step;
+    const a1 = a0 + step * 0.22;
+    const a2 = a0 + step * 0.42;
+    const a3 = a0 + step * 0.64;
+    const a4 = a0 + step * 0.84;
+    const x0 = Math.cos(a0) * innerR;
+    const y0 = Math.sin(a0) * innerR;
+    if (i === 0) shape.moveTo(x0, y0);
+    else shape.lineTo(x0, y0);
+    shape.lineTo(Math.cos(a1) * innerR, Math.sin(a1) * innerR);
+    shape.lineTo(Math.cos(a2) * outerRadius, Math.sin(a2) * outerRadius);
+    shape.lineTo(Math.cos(a3) * outerRadius, Math.sin(a3) * outerRadius);
+    shape.lineTo(Math.cos(a4) * innerR, Math.sin(a4) * innerR);
+  }
+  shape.closePath();
+
+  const hole = new THREE.Path();
+  hole.absarc(0, 0, outerRadius * 0.28, 0, Math.PI * 2, true);
+  shape.holes.push(hole);
+
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: thickness, bevelEnabled: false });
+  geo.rotateX(-Math.PI / 2);
+  geo.translate(0, -thickness / 2, 0);
+
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  if (edgeMat) {
+    mesh.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo, 22), edgeMat));
+  }
+  return mesh;
+}

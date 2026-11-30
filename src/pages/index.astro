@@ -5,6 +5,7 @@ import BauhausFarm from '../components/BauhausFarm.astro';
 import SolarpunkHomestead from '../components/SolarpunkHomestead.astro';
 import ShaderHero from '../components/ShaderHero.astro';
 import BlueprintHouse from '../components/BlueprintHouse.astro';
+import OrreryObservatory from '../components/OrreryObservatory.astro';
 import { siteConfig } from '../config/site';
 import { sitePath } from '../lib/site';
 import { games } from '../data/games';
@@ -26,6 +27,9 @@ const { hero, preset } = siteConfig;
     )}
     {hero === 'blueprint-house' && (
       <BlueprintHouse blogCount={posts.length} slideCount={decks.length} gameCount={games.length} />
+    )}
+    {hero === 'orrery' && (
+      <OrreryObservatory blogCount={posts.length} slideCount={decks.length} gameCount={games.length} />
     )}
   </section>
 

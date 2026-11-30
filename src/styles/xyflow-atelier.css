@@ -1,0 +1,43 @@
+/* Atelier Swiss / Bauhaus theme overrides for @xyflow/react */
+.atelier-flow {
+  --xy-background-color: var(--bg-elev);
+  --xy-edge-stroke-default: var(--hair-strong);
+  --xy-edge-stroke-selected-default: var(--red);
+  --xy-connectionline-stroke-default: var(--blue);
+  --xy-controls-button-background-color: var(--bg);
+  --xy-controls-button-color: var(--ink);
+  --xy-controls-button-border-color: var(--hair-strong);
+  --xy-minimap-background-color: var(--bg);
+  border: 1.5px solid var(--hair-strong);
+  background: var(--bg-elev);
+}
+
+.atelier-flow .react-flow__attribution {
+  display: none;
+}
+
+.atelier-flow .react-flow__edge-textbg {
+  fill: var(--bg);
+}
+
+.atelier-flow .react-flow__edge-text {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10px;
+  fill: var(--ink);
+}
+
+.atelier-flow .react-flow__handle {
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--ink);
+  background: var(--bg);
+}
+
+.atelier-flow .react-flow__controls {
+  box-shadow: none;
+  border: 1px solid var(--hair-strong);
+}
+
+.atelier-flow .react-flow__controls-button {
+  border-bottom: 1px solid var(--hair);
+}

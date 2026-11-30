@@ -72,9 +72,9 @@ export default function ScrollyEssay() {
   const current = STEPS[active] || STEPS[0];
 
   return (
-    <section className="my-10 grid gap-8 lg:grid-cols-12" aria-label="Interactive scrollytelling demonstration">
+    <section className="my-10 grid gap-8 md:grid-cols-12 md:items-start" aria-label="Interactive scrollytelling demonstration">
       {/* Scrolling Narrative Steps */}
-      <div className="flex flex-col gap-6 lg:col-span-5">
+      <div className="flex flex-col gap-6 md:col-span-5">
         {STEPS.map((step, i) => {
           const isCurrent = i === active;
           return (
@@ -109,9 +109,9 @@ export default function ScrollyEssay() {
       </div>
 
       {/* Sticky Visual Stage */}
-      <div className="lg:col-span-7">
+      <div className="md:col-span-7" style={{ position: 'sticky', top: '5.5rem', alignSelf: 'start' }}>
         <div
-          className="sticky top-24 rounded-2xl border p-6"
+          className="rounded-2xl border p-6"
           style={{ borderColor: 'var(--hair-strong)', background: 'var(--bg-elev)' }}
         >
           <div className="font-mono-arch mb-4 flex flex-wrap items-center justify-between gap-2 text-[11px]">

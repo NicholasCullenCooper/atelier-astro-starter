@@ -1,0 +1,49 @@
+---
+title: "Executable Diagrams: State Machines & Rewireable Systems"
+description: "Why static architecture diagrams hide the most important parts of a system—and how interactive XYFlow graphs turn prose into live simulators."
+date: 2026-11-29
+stage: study
+gear: mdx
+epistemicStatus: "Working prototypes powered by MIT-licensed @xyflow/react inside Astro MDX islands."
+tags: [explorable, graphs, state-machines, xyflow]
+---
+import Figure from '../../components/Figure.astro';
+import StateMachineExplorer from '../../components/graphs/StateMachineExplorer';
+import DataflowWorkbench from '../../components/graphs/DataflowWorkbench';
+import ScrollyGraph from '../../components/graphs/ScrollyGraph';
+
+Static boxes-and-arrows diagrams flatten time. They show you where states *sit*, but not how failures cascade, how retries accumulate, or what happens when you reroute traffic through a cache.
+
+When a diagram becomes an **executable graph** inside the essay itself, you stop memorizing arrows and start testing hypotheses directly.
+
+## 1. An Executable Agent Loop (with Time-Travel Trace)
+
+Click any event button inside the highlighted **ACTIVE** node below—or press **Auto-Walk**—to drive an autonomous agent loop through planning, tool execution, verification, and error recovery. Click any step in the bottom **TRACE** strip to scrub backward in time.
+
+<Figure width="wide" caption="Interactive finite-state machine powered by @xyflow/react. Click transitions inside the active state or scrub the trace bar.">
+  <StateMachineExplorer client:visible />
+</Figure>
+
+Notice how differently you read a system once you can fire `TOOL_ERR` twice in a row and watch the visit counters (`×2`, `×3`) climb. Even better, `StateMachineExplorer` accepts any custom `states` and `transitions` array—and an optional `syncKey` prop so the exact same component syncs live between Presenter Console and Audience Window inside a slide deck.
+
+## 2. A Rewireable Architecture Workbench
+
+State machines explain *discrete control flow*. Dataflow graphs explain *capacity, backpressure, and bottlenecks*.
+
+In the workbench below, `Client Traffic` starts wired straight into `App Worker` and `Origin Database` at **520 RPS**—immediately saturating both nodes. Try **clicking an edge to cut it**, then **dragging from the right handle of `Client Traffic` into `Edge Cache`** (and from `Edge Cache` into `App Worker`), or test the presets in the top bar.
+
+<Figure width="wide" caption="Drag handles to rewire the architecture, click any edge to disconnect it, and scrub inline sliders inside each node.">
+  <DataflowWorkbench client:visible />
+</Figure>
+
+Because every node is a real React component, the sliders live *inside* the system itself—no hunting for a disconnected control panel. Raising `Cache Hit Rate` from `40%` to `85%` immediately shifts `Origin Database` from `OVERLOADED` to `NOMINAL` and collapses effective p95 latency.
+
+## 3. Scrolly-Graph: Narrative-Driven Camera Choreography
+
+Sometimes you don't want to drop a reader into an open sandbox right away—you want the prose to guide their eye across a complex system one step at a time.
+
+Scroll through the five steps below. As each paragraph enters focus, the sticky XYFlow stage automatically **pans and zooms onto the relevant subgraph**, dims unrelated nodes, animates the active edges, and updates live telemetry badges—while letting you click **Guided Camera → Unlocked: Pan/Drag** whenever you want to explore freely.
+
+<Figure width="full" caption="Scroll the narrative column on the left (or click any node in the graph) to drive camera focus, spotlight dimming, and live telemetry badges.">
+  <ScrollyGraph client:visible />
+</Figure>

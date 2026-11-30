@@ -1,5 +1,5 @@
 export type SiteTheme = 'bauhaus-farm' | 'solarpunk-farm' | 'atelier-shader';
-export type HeroKind = 'bauhaus-farm' | 'solarpunk-farm' | 'shader' | 'blueprint-house';
+export type HeroKind = 'bauhaus-farm' | 'solarpunk-farm' | 'shader' | 'blueprint-house' | 'orrery';
 
 export interface ThemePreset {
   id: SiteTheme;
@@ -102,7 +102,7 @@ const envHero = (import.meta.env.SITE_HERO || process.env.SITE_HERO) as HeroKind
 
 const resolvedTheme: SiteTheme = envTheme && envTheme in THEME_PRESETS ? envTheme : DEFAULT_THEME;
 const preset = THEME_PRESETS[resolvedTheme];
-const validHeroes: HeroKind[] = ['bauhaus-farm', 'solarpunk-farm', 'shader', 'blueprint-house'];
+const validHeroes: HeroKind[] = ['bauhaus-farm', 'solarpunk-farm', 'shader', 'blueprint-house', 'orrery'];
 const resolvedHero: HeroKind =
   envHero && validHeroes.includes(envHero)
     ? envHero
