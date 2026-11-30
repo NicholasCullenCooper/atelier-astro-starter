@@ -1,42 +1,232 @@
 ---
 import BaseLayout from '../../layouts/BaseLayout.astro';
 import SectionHeading from '../../components/SectionHeading.astro';
-import reading from '../../data/reading.json';
+import readingData from '../../data/reading.json';
 import { formatDate } from '../../lib/site';
-const entries = [...reading].sort((a,b) => b.date.localeCompare(a.date));
+
+interface ReadingEntry {
+  id: string;
+  date: string;
+  title: string;
+  url: string;
+  author: string;
+  comment: string;
+  type?: string;
+  status?: string;
+  essential?: boolean;
+  tags?: string[];
+  quote?: string;
+}
+
+const entries = ([...readingData] as ReadingEntry[]).sort((a, b) => b.date.localeCompare(a.date));
+const currentlyReading = entries.filter((e) => e.status === 'reading');
+const types = ['all', ...new Set(entries.map((e) => e.type || 'essay'))];
+const tags = [...new Set(entries.flatMap((e) => e.tags || []))].sort();
+const years = [...new Set(entries.map((e) => e.date.slice(0, 4)))].sort((a, b) => b.localeCompare(a));
+
+const typeAccent = (t = 'essay') => {
+  if (t === 'book') return 'var(--red)';
+  if (t === 'paper') return 'var(--blue)';
+  if (t === 'talk' || t === 'podcast') return 'var(--ochre)';
+  return 'var(--ink)';
+};
+
+const domainOf = (url: string) => {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+};
 ---
-<BaseLayout title="What I’m reading · Atelier" description="A dated reading list with occasional comments.">
-  <reading-list>
-    <SectionHeading title="What I’m reading">
-      <div style="display:flex;gap:1rem;flex-wrap:wrap;">
+<BaseLayout title="Reading · Atelier" description="Books, essays, papers, and commonplace quotes worth keeping.">
+  <reading-list data-view="list">
+    <SectionHeading title="Reading" description="Books, essays, papers, and commonplace notes worth keeping.">
+      <div class="head-actions font-mono-arch">
         <button class="text-action" type="button" data-add-reading hidden>+ Add entry</button>
         <button class="text-action" type="button" data-edit hidden>Edit comments</button>
       </div>
     </SectionHeading>
+
+    <!-- Localhost "+ Add entry" JSON exporter -->
     <form class="add-reading-form" hidden>
       <div class="add-reading-grid">
         <input type="text" name="title" placeholder="Title" required />
         <input type="text" name="author" placeholder="Author" required />
         <input type="url" name="url" placeholder="https://…" required />
         <input type="date" name="date" required />
+        <select name="type" aria-label="Format type">
+          <option value="essay">Essay</option>
+          <option value="book">Book</option>
+          <option value="paper">Paper</option>
+          <option value="talk">Talk</option>
+          <option value="podcast">Podcast</option>
+        </select>
+        <select name="status" aria-label="Reading status">
+          <option value="finished">Finished</option>
+          <option value="reading">Currently Reading</option>
+          <option value="reference">Reference</option>
+          <option value="queued">Queued</option>
+        </select>
+        <input type="text" name="tags" placeholder="Tags (comma-separated)" />
+        <label class="essential-check font-mono-arch">
+          <input type="checkbox" name="essential" />
+          <span>★ Essential</span>
+        </label>
       </div>
-      <textarea name="comment" rows="2" placeholder="Optional note…"></textarea>
+      <textarea name="quote" rows="2" placeholder="Optional favorite quote…"></textarea>
+      <textarea name="comment" rows="2" placeholder="Optional margin note…"></textarea>
       <div class="edit-actions">
         <button class="text-action" type="submit">Add &amp; download reading.json</button>
         <button class="text-action" type="button" data-cancel-add>Cancel</button>
       </div>
     </form>
-    <form class="reading-edit-form">
-      <ol aria-label="Reading list, newest first">
-        {entries.map(entry => <li id={entry.id} class="reading-row">
-          <time class="entry-meta font-mono-arch" datetime={entry.date}>{formatDate(new Date(entry.date))}</time>
-          <div>
-            <h2 class="entry-name font-display"><a href={entry.url}>{entry.title}</a></h2>
-            <div class="reading-author">{entry.author}</div>
-            <p class="reading-comment">{entry.comment}</p>
-            <textarea aria-label={'Comment on ' + entry.title} rows="2" placeholder="Add a comment…" hidden></textarea>
+
+    <!-- PINNED CURRENTLY READING SHELF -->
+    {currentlyReading.length > 0 && (
+      <section class="now-reading" aria-label="Currently reading">
+        <div class="shelf-kicker font-mono-arch">ON THE DESK // CURRENTLY READING ({currentlyReading.length})</div>
+        <div class="now-reading-grid">
+          {currentlyReading.map((entry, idx) => (
+            <article class="desk-card">
+              <div class="swiss-cover" style={`--cov-accent:${typeAccent(entry.type)};`} aria-hidden="true">
+                <span class="cov-idx font-mono-arch">{String(idx + 1).padStart(2, '0')}</span>
+                <span class="cov-shape"></span>
+                <strong class="font-display cov-title">{entry.title}</strong>
+                <span class="font-mono-arch cov-author">{entry.author}</span>
+              </div>
+              <div class="desk-meta">
+                <div class="desk-badges font-mono-arch">
+                  <span class="type-chip">{(entry.type || 'book').toUpperCase()}</span>
+                  {entry.essential && <span class="ess-chip">★ ESSENTIAL</span>}
+                </div>
+                <h2 class="font-display"><a href={entry.url}>{entry.title}</a></h2>
+                <div class="reading-author">{entry.author}</div>
+                {entry.comment && <p class="desk-note">{entry.comment}</p>}
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+    )}
+
+    <!-- VIEW MODE SWITCHER + SEARCH + FILTER BAR -->
+    <section class="lib-controls font-mono-arch" aria-label="Filter and switch library views">
+      <div class="lib-top-row">
+        <div class="view-seg" role="group" aria-label="Library view mode">
+          <button type="button" data-lib-view="list" aria-pressed="true">List</button>
+          <button type="button" data-lib-view="grid" aria-pressed="false">Grid</button>
+        </div>
+
+        <div class="lib-search-wrap">
+          <input type="search" id="readingSearch" placeholder="Search title, author, quote, tag… [/]" autocomplete="off" aria-label="Search reading list" />
+        </div>
+
+        <div class="lib-quick-filters">
+          <select id="readingYear" aria-label="Filter by year">
+            <option value="all">All Years</option>
+            {years.map((y) => <option value={y}>{y}</option>)}
+          </select>
+          <button type="button" id="readingEssentialBtn" aria-pressed="false">★ Essentials</button>
+          <span class="lib-count" id="readingCount" role="status">{entries.length} of {entries.length}</span>
+        </div>
+      </div>
+
+      <div class="lib-pills-row">
+        <div class="pill-group" role="group" aria-label="Filter by format">
+          <span class="pill-label">FORMAT</span>
+          {types.map((t) => (
+            <button type="button" data-filter-type={t} aria-pressed={t === 'all' ? 'true' : 'false'}>
+              {t === 'all' ? 'All' : t}
+            </button>
+          ))}
+        </div>
+
+        {tags.length > 0 && (
+          <div class="pill-group" role="group" aria-label="Filter by topic">
+            <span class="pill-label">TOPIC</span>
+            <button type="button" data-filter-tag="all" aria-pressed="true">All</button>
+            {tags.map((tg) => (
+              <button type="button" data-filter-tag={tg} aria-pressed="false">#{tg}</button>
+            ))}
           </div>
-        </li>)}
+        )}
+      </div>
+    </section>
+
+    <!-- GRID VIEW: COMMONPLACE QUOTE & BOOKPLATE CARDS -->
+    <section class="commonplace-grid" data-panel="grid" hidden>
+      {entries.map((entry, idx) => (
+        <article
+          class="cp-card"
+          data-entry-item
+          data-type={entry.type || 'essay'}
+          data-tags={(entry.tags || []).join(',')}
+          data-year={entry.date.slice(0, 4)}
+          data-essential={String(Boolean(entry.essential))}
+          data-search={`${entry.title} ${entry.author} ${entry.comment} ${entry.quote || ''} ${(entry.tags || []).join(' ')}`.toLowerCase()}
+        >
+          <div class="cp-head">
+            <div class="swiss-cover swiss-cover--sm" style={`--cov-accent:${typeAccent(entry.type)};`} aria-hidden="true">
+              <span class="cov-idx font-mono-arch">{String(idx + 1).padStart(2, '0')}</span>
+              <span class="cov-shape"></span>
+            </div>
+            <div class="cp-title-col">
+              <div class="desk-badges font-mono-arch">
+                <span class="type-chip">{(entry.type || 'essay').toUpperCase()}</span>
+                {entry.essential && <span class="ess-chip">★ ESSENTIAL</span>}
+              </div>
+              <h2 class="font-display"><a href={entry.url}>{entry.title}</a></h2>
+              <div class="reading-author">{entry.author} · <span class="font-mono-arch">{domainOf(entry.url)}</span></div>
+            </div>
+          </div>
+          {entry.quote && <blockquote class="reading-quote">{entry.quote}</blockquote>}
+          {entry.comment && <p class="reading-comment">{entry.comment}</p>}
+          {entry.tags && entry.tags.length > 0 && (
+            <div class="entry-tags font-mono-arch">
+              {entry.tags.map((tg) => <span>#{tg}</span>)}
+            </div>
+          )}
+        </article>
+      ))}
+    </section>
+
+    <!-- LIST VIEW: SWISS LEDGER + INLINE COMMENT EDITOR -->
+    <form class="reading-edit-form" data-panel="list">
+      <ol aria-label="Reading list, newest first">
+        {entries.map((entry) => (
+          <li
+            id={entry.id}
+            class="reading-row"
+            data-entry-item
+            data-type={entry.type || 'essay'}
+            data-tags={(entry.tags || []).join(',')}
+            data-year={entry.date.slice(0, 4)}
+            data-essential={String(Boolean(entry.essential))}
+            data-search={`${entry.title} ${entry.author} ${entry.comment} ${entry.quote || ''} ${(entry.tags || []).join(' ')}`.toLowerCase()}
+          >
+            <div class="ledger-meta-col font-mono-arch">
+              <time class="entry-meta" datetime={entry.date}>{formatDate(new Date(entry.date))}</time>
+              <div class="desk-badges">
+                <span class="type-chip" style={`border-color:${typeAccent(entry.type)};color:${typeAccent(entry.type)};`}>{(entry.type || 'essay').toUpperCase()}</span>
+                {entry.essential && <span class="ess-chip">★ ESSENTIAL</span>}
+              </div>
+              <span class="entry-domain">{domainOf(entry.url)}</span>
+            </div>
+            <div>
+              <h2 class="entry-name font-display"><a href={entry.url}>{entry.title}</a></h2>
+              <div class="reading-author">{entry.author}</div>
+              {entry.quote && <blockquote class="reading-quote">{entry.quote}</blockquote>}
+              <p class="reading-comment">{entry.comment}</p>
+              <textarea aria-label={'Comment on ' + entry.title} rows="2" placeholder="Add a comment…" hidden></textarea>
+              {entry.tags && entry.tags.length > 0 && (
+                <div class="entry-tags font-mono-arch">
+                  {entry.tags.map((tg) => <span>#{tg}</span>)}
+                </div>
+              )}
+            </div>
+          </li>
+        ))}
       </ol>
       <div class="edit-actions" hidden>
         <button class="text-action" type="submit">Save in this browser</button>
@@ -45,27 +235,140 @@ const entries = [...reading].sort((a,b) => b.date.localeCompare(a.date));
         <small>To include your comments in the site, save the download as <code>src/data/reading.json</code>.</small>
       </div>
     </form>
-    <p class="edit-status" role="status"></p>
+
+    <p id="readingEmpty" class="edit-status font-mono-arch" hidden>No reading entries match the current filters.</p>
+    <p class="edit-status" role="status" id="readingStatus"></p>
   </reading-list>
 </BaseLayout>
+
 <script>
   import '../../scripts/reading.js';
 </script>
+
 <style>
   reading-list { display: block; }
-  .add-reading-form { margin-top: 1.25rem; padding: 1rem; border: 1px solid var(--hair-strong); border-radius: 14px; background: var(--bg-elev); display: grid; gap: 0.75rem; }
+  .head-actions { display: flex; gap: 1rem; flex-wrap: wrap; }
+
+  .add-reading-form { margin-top: 1.25rem; padding: 1rem; border: 1.5px solid var(--hair-strong); background: var(--bg-elev); display: grid; gap: 0.75rem; }
   .add-reading-form[hidden] { display: none; }
-  .add-reading-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 0.6rem; }
-  .add-reading-form input { padding: 0.5rem 0.65rem; border: 1px solid var(--hair); background: var(--bg); font-size: 0.88rem; }
-  .add-reading-form textarea { width: 100%; margin-top: 0; background: var(--bg); border: 1px solid var(--hair); font-size: 0.88rem; }
-  .reading-row { display: grid; grid-template-columns: minmax(8rem, 1fr) minmax(0, 5fr); align-items: baseline; gap: .45rem 2rem; padding: 1.3rem 0; border-bottom: 1px solid var(--hair); }
+  .add-reading-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(11.5rem, 1fr)); gap: 0.6rem; }
+  .add-reading-form input, .add-reading-form select, .add-reading-form textarea { padding: 0.48rem 0.62rem; border: 1px solid var(--hair-strong); background: var(--bg); color: var(--ink); font-size: 0.85rem; }
+  .add-reading-form textarea { width: 100%; margin-top: 0; }
+  .essential-check { display: inline-flex; align-items: center; gap: 0.45rem; font-size: 0.74rem; color: var(--ink); padding: 0.4rem 0.5rem; border: 1px solid var(--hair); background: var(--bg); }
+
+  /* Pinned Currently Reading Shelf */
+  .now-reading { margin-top: 1.75rem; padding-bottom: 1.75rem; border-bottom: 1.5px solid var(--hair-strong); display: grid; gap: 1rem; }
+  .shelf-kicker { font-size: 0.68rem; color: var(--blue); font-weight: 700; letter-spacing: 0.08em; }
+  .now-reading-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 1.25rem; }
+  .desk-card { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 1.1rem; padding: 1rem; border: 1.5px solid var(--hair-strong); background: var(--bg-elev); align-items: start; }
+  .desk-meta { display: grid; gap: 0.35rem; min-width: 0; }
+  .desk-meta h2 { margin: 0; font-size: 1.22rem; line-height: 1.15; letter-spacing: -0.025em; }
+  .desk-meta h2 a:hover { text-decoration: underline; }
+  .desk-note { margin: 0.25rem 0 0; font-size: 0.85rem; line-height: 1.5; color: var(--ink-soft); }
+
+  /* Generative Swiss Paperback Cover */
+  .swiss-cover {
+    position: relative;
+    aspect-ratio: 2 / 3;
+    padding: 0.55rem;
+    background: var(--bg);
+    border: 1.5px solid var(--ink);
+    border-left: 5px solid var(--cov-accent);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    overflow: hidden;
+  }
+  .swiss-cover--lg { width: 145px; padding: 0.85rem; border-left-width: 7px; }
+  .swiss-cover--sm { width: 52px; padding: 0.35rem; border-left-width: 4px; flex-shrink: 0; }
+  .cov-idx { font-size: 0.58rem; color: var(--cov-accent); font-weight: 700; letter-spacing: 0.06em; }
+  .cov-shape {
+    position: absolute;
+    right: -14px;
+    top: 26%;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    background: var(--cov-accent);
+    opacity: 0.16;
+  }
+  .cov-title { font-size: 0.72rem; line-height: 1.08; letter-spacing: -0.02em; color: var(--ink); display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+  .swiss-cover--lg .cov-title { font-size: 0.98rem; }
+  .cov-author { font-size: 0.52rem; color: var(--mute); text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  .desk-badges { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
+  .type-chip { font-size: 0.6rem; padding: 0.1rem 0.38rem; border: 1px solid var(--hair-strong); color: var(--ink-soft); letter-spacing: 0.05em; }
+  .ess-chip { font-size: 0.6rem; padding: 0.1rem 0.4rem; background: var(--ochre); color: #111; font-weight: 700; letter-spacing: 0.05em; }
+
+  /* Controls & Filters */
+  .lib-controls { padding: 1.25rem 0; border-bottom: 1.5px solid var(--hair-strong); display: grid; gap: 0.85rem; font-size: 0.68rem; }
+  .lib-top-row { display: flex; flex-wrap: wrap; gap: 0.75rem 1rem; align-items: center; justify-content: space-between; }
+  .view-seg { display: inline-flex; border: 1.5px solid var(--hair-strong); background: var(--bg); }
+  .view-seg button { padding: 0.36rem 0.72rem; font-size: 0.66rem; text-transform: uppercase; border-right: 1px solid var(--hair-strong); color: var(--ink-soft); }
+  .view-seg button:last-child { border-right: 0; }
+  .view-seg button[aria-pressed='true'] { background: var(--ink); color: var(--bg); font-weight: 600; }
+
+  .lib-search-wrap { flex: 1 1 14rem; max-width: 24rem; }
+  .lib-search-wrap input { width: 100%; padding: 0.38rem 0.6rem; border: 1px solid var(--hair-strong); background: var(--bg-elev); color: var(--ink); font-size: 0.76rem; }
+  .lib-quick-filters { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+  .lib-quick-filters select, .lib-quick-filters button { padding: 0.34rem 0.6rem; border: 1px solid var(--hair-strong); background: var(--bg); color: var(--ink); font-size: 0.66rem; text-transform: uppercase; border-radius: var(--ui-radius); }
+  .lib-quick-filters button[aria-pressed='true'] { background: var(--ochre); border-color: var(--ochre); color: #111; font-weight: 700; }
+  .lib-count { color: var(--mute); font-size: 0.68rem; }
+
+  .lib-pills-row { display: flex; flex-wrap: wrap; gap: 0.65rem 1.5rem; align-items: center; }
+  .pill-group { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; }
+  .pill-label { color: var(--mute); font-size: 0.62rem; letter-spacing: 0.08em; margin-right: 0.2rem; }
+  .pill-group button { padding: 0.22rem 0.52rem; border: 1px solid var(--hair); background: var(--bg); color: var(--ink-soft); font-size: 0.64rem; text-transform: uppercase; border-radius: var(--ui-radius); }
+  .pill-group button[aria-pressed='true'] { background: var(--blue); border-color: var(--blue); color: #fff; font-weight: 600; }
+
+
+
+  /* View 03: Commonplace Cards */
+  .commonplace-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr));
+    gap: 1.25rem;
+    padding-top: 1.75rem;
+  }
+  .cp-card {
+    padding: 1.25rem;
+    border: 1.5px solid var(--hair-strong);
+    background: var(--bg-elev);
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+  }
+  .cp-head { display: flex; gap: 0.85rem; align-items: flex-start; }
+  .cp-title-col { display: grid; gap: 0.25rem; min-width: 0; }
+  .cp-title-col h2 { margin: 0; font-size: 1.18rem; line-height: 1.15; letter-spacing: -0.02em; }
+  .cp-title-col h2 a:hover { text-decoration: underline; }
+
+  /* View 01: Ledger */
+  .reading-row { display: grid; grid-template-columns: minmax(9.5rem, 1fr) minmax(0, 4.5fr); align-items: baseline; gap: .45rem 2rem; padding: 1.35rem 0; border-bottom: 1px solid var(--hair); }
+  .ledger-meta-col { display: flex; flex-direction: column; gap: 0.35rem; align-items: flex-start; }
+  .entry-domain { font-size: 0.64rem; color: var(--mute); }
   .reading-author, .edit-status, small { color: var(--mute); font-size: .88rem; }
   .reading-author { margin-top: .22rem; }
-  .reading-comment { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-soft); margin-top: .5rem; max-width: 64ch; line-height: 1.55; }
+  .reading-quote {
+    margin: 0.65rem 0 0;
+    padding: 0.5rem 0.85rem;
+    border-left: 3px solid var(--blue);
+    background: var(--bg);
+    color: var(--ink);
+    font-style: italic;
+    font-size: 0.92rem;
+    line-height: 1.52;
+    max-width: 62ch;
+  }
+  .reading-comment { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--ink-soft); margin: .5rem 0 0; max-width: 64ch; line-height: 1.55; }
   .reading-comment:empty { display: none; }
+  .entry-tags { display: flex; flex-wrap: wrap; gap: 0.45rem; margin-top: 0.6rem; font-size: 0.66rem; color: var(--blue); }
   textarea { display: block; width: min(100%, 64ch); margin-top: .55rem; padding: .6rem; border: 1px solid var(--hair-strong); background: var(--bg-elev); }
   .edit-actions { display: flex; flex-wrap: wrap; gap: .7rem 1rem; margin: 1rem 0; }
   small { flex-basis: 100%; }
   .edit-status:not(:empty) { margin-top: .8rem; }
-  @media (max-width: 38rem) { .reading-row { grid-template-columns: 1fr; } }
+
+  @media (max-width: 42rem) {
+    .reading-row, .desk-card { grid-template-columns: 1fr; }
+  }
 </style>

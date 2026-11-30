@@ -1,10 +1,28 @@
 [
   {
+    "id": "grid-systems-brockmann",
+    "date": "2026-11-29",
+    "title": "Grid Systems in Graphic Design",
+    "url": "https://en.wikipedia.org/wiki/Grid_Systems_in_Graphic_Design",
+    "author": "Josef Müller-Brockmann",
+    "type": "book",
+    "status": "reading",
+    "essential": true,
+    "tags": ["typography", "architecture", "swiss-grid"],
+    "quote": "The grid system is an aid, not a guarantee. It permits a number of possible uses and each designer can look for a solution appropriate to his personal style.",
+    "comment": "Revisiting the chapters on asymmetric tension and optical margins while refining the blog breakout layout."
+  },
+  {
     "id": "cameras-and-lenses",
     "date": "2026-11-28",
     "title": "Cameras and Lenses",
     "url": "https://ciechanow.ski/cameras-and-lenses/",
     "author": "Bartosz Ciechanowski",
+    "type": "essay",
+    "status": "finished",
+    "essential": true,
+    "tags": ["interaction", "optics", "3d"],
+    "quote": "Every optical phenomenon becomes intuitive the moment you can drag the focal plane yourself.",
     "comment": "Try guessing what the background will look like before moving the aperture slider."
   },
   {
@@ -13,7 +31,25 @@
     "title": "Learnable Programming",
     "url": "https://worrydream.com/LearnableProgramming/",
     "author": "Bret Victor",
-    "comment": ""
+    "type": "essay",
+    "status": "reference",
+    "essential": true,
+    "tags": ["interaction", "tools-for-thought"],
+    "quote": "A system for understanding must let the reader see the state, see the flow, and scrub through time.",
+    "comment": "Direct inspiration for our draggable ScrubNumber prose and interactive spring lab."
+  },
+  {
+    "id": "timeless-way-of-building",
+    "date": "2026-11-23",
+    "title": "The Timeless Way of Building",
+    "url": "https://en.wikipedia.org/wiki/The_Timeless_Way_of_Building",
+    "author": "Christopher Alexander",
+    "type": "book",
+    "status": "reading",
+    "essential": false,
+    "tags": ["architecture", "systems"],
+    "quote": "There is one timeless way of building. It is thousands of years old, and the same today as it has always been.",
+    "comment": "Thinking about how pattern languages translate to modular static web components."
   },
   {
     "id": "digital-garden",
@@ -21,14 +57,24 @@
     "title": "A Brief History & Ethos of the Digital Garden",
     "url": "https://maggieappleton.com/garden-history",
     "author": "Maggie Appleton",
-    "comment": ""
+    "type": "essay",
+    "status": "finished",
+    "essential": false,
+    "tags": ["hypertext", "publishing"],
+    "quote": "Gardens are not streams of chronological updates; they are spaces where ideas evolve over time.",
+    "comment": "Sparked our Sketch / Study / Monograph stages and automatic backlinks."
   },
   {
     "id": "reader-owned",
     "date": "2026-11-18",
-    "title": "Local-first software",
+    "title": "Local-First Software",
     "url": "https://www.inkandswitch.com/essay/local-first/",
     "author": "Ink & Switch",
+    "type": "paper",
+    "status": "reference",
+    "essential": true,
+    "tags": ["systems", "publishing", "local-first"],
+    "quote": "In local-first software, the availability of data on your own device is primary; the network is secondary.",
     "comment": "A question to keep: if the service disappeared tomorrow, could I still use my work?"
   }
 ]
