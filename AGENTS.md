@@ -15,11 +15,16 @@ All visual themes and homepage heroes live on `main` and are selected at **build
   - `bauhaus-farm` (`src/styles/themes/bauhaus-farm.css`) — Swiss typography-forward, Drafting Vellum, Bauhaus primary accents, sharp `0px` corners, Cyanotype Blueprint dark mode.
   - `solarpunk-farm` (`src/styles/themes/solarpunk-farm.css`) — Sunlit Limestone, Terracotta / Verdigris / Honey Amber, pill controls, Firefly Night mode.
   - `atelier-shader` (`src/styles/themes/atelier-shader.css`) — Minimal studio paper & crisp monochrome editorial palette.
-- **Heroes** (conditionally rendered in `src/pages/index.astro`):
-  - `bauhaus-farm` → `src/components/BauhausFarm.astro` (FLW × Bauhaus blueprint farm, `Model [M]` / `Blueprint [B]` / `Drafting [W]`, `Explode [E]`, heliodon sun study).
-  - `solarpunk-farm` → `src/components/SolarpunkHomestead.astro` (sculpted terraced valley, GLSL water, instanced wind-animated grass, local-time Sun Arc).
+- **Heroes** (conditionally rendered in `src/pages/index.astro`, with all 3D heroes built on the shared `src/lib/three/` toolkit):
+  - `bauhaus-farm` → `src/components/BauhausFarm.astro` (FLW × Bauhaus blueprint farm, `Model [M]` / `Blueprint [B]` / `Drafting [W]`, `Explode [E]`, `Ortho [O]`, `PNG [P]`, 3D Heliodon sun arch & Cardinal Compass).
+  - `solarpunk-farm` → `src/components/SolarpunkHomestead.astro` (sculpted terraced valley, GLSL water, instanced wind-animated grass, local-time Sun Arc, `Ortho [O]`, `PNG [P]`, Cardinal Compass).
   - `shader` → `src/components/ShaderHero.astro` (full-bleed GLSL fragment shader: `Topography`, `Flow Field`, `Dither`).
-  - `blueprint-house` → `src/components/BlueprintHouse.astro` (Fallingwater-inspired 3D wireframe residence).
+  - `blueprint-house` → `src/components/BlueprintHouse.astro` (Fallingwater-inspired 3D wireframe residence, `Explode [E]`, `Ortho [O]`, `PNG [P]`, Cardinal Compass).
+- **Composable 3D Toolkit (`src/lib/three/` + `docs/3d-hero-playbook.md`):**
+  - `src/lib/three/stage.ts` (`createArchitecturalStage` — WebGL setup, ACES Filmic, 2048×2048 soft shadows, Perspective ↔ Orthographic Axonometric toggle, damped orbit presets, raycast picking, `ResizeObserver`, `exportPng`, `dispose`).
+  - `src/lib/three/textures.ts` (procedural zero-asset `CanvasTexture` generators: limestone, solar PV, timber, glass grid, glow sprite).
+  - `src/lib/three/primitives.ts` (`addOutlinedMesh`, `registerExplodable`, `createCardinalCompass`, `createHeliodonRig`).
+  - Follow `docs/3d-hero-playbook.md` when adding new 3D heroes or interactive stages.
 - **Switching:** Edit `DEFAULT_THEME` / `DEFAULT_HERO` in `src/config/site.ts`, or override via env vars:
   - `SITE_THEME=solarpunk-farm npm run dev`
   - `SITE_THEME=bauhaus-farm SITE_HERO=shader npm run build`

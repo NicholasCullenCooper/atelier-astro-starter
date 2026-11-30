@@ -86,6 +86,8 @@ const rooms = [
     </label>
 
     <div class="bh-util-group">
+      <button type="button" data-bh-ortho aria-pressed="false" title="Toggle Perspective / Isometric Axonometric">Ortho [O]</button>
+      <button type="button" data-bh-png title="Export high-resolution PNG plate">PNG [P]</button>
       <button type="button" data-reset-cam>Reset [0]</button>
       <button type="button" data-fullscreen aria-pressed="false">Expand</button>
     </div>
@@ -110,7 +112,7 @@ const rooms = [
     </aside>
 
     <div class="bh-hint font-mono-arch" aria-hidden="true">
-      KEYS 1–5 ROOMS · E EXPLODE · CLICK ROOM TO MORPH · DRAG TO ORBIT
+      KEYS 1–5 ROOMS · E EXPLODE · O ORTHO · P PNG · DRAG TO ORBIT
     </div>
   </div>
 
@@ -129,6 +131,10 @@ const rooms = [
 </blueprint-house>
 
 <script>
+  import { createArchitecturalStage, type CameraPreset, type StageController } from '../lib/three/stage';
+  import { makeLimestoneTexture } from '../lib/three/textures';
+  import { createCardinalCompass } from '../lib/three/primitives';
+
   interface RoomMeta {
     id: string;
     code: string;
@@ -146,6 +152,7 @@ const rooms = [
   class BlueprintHouse extends HTMLElement {
     private controller?: AbortController;
     private rafId: number | null = null;
+    private stage?: StageController;
 
     connectedCallback() {
       this.controller?.abort();
@@ -159,6 +166,8 @@ const rooms = [
         cancelAnimationFrame(this.rafId);
         this.rafId = null;
       }
+      this.stage?.dispose();
+      this.stage = undefined;
       document.body.style.overflow = '';
       this.controller?.abort();
     }
@@ -174,6 +183,8 @@ const rooms = [
       const explodeRange = this.querySelector<HTMLInputElement>('#bhExplodeRange');
       const morphBtns = [...this.querySelectorAll<HTMLButtonElement>('[data-morph]')];
       const roomBtns = [...this.querySelectorAll<HTMLButtonElement>('[data-room-select]')];
+      const orthoBtn = this.querySelector<HTMLButtonElement>('[data-bh-ortho]');
+      const pngBtn = this.querySelector<HTMLButtonElement>('[data-bh-png]');
       const resetBtn = this.querySelector<HTMLButtonElement>('[data-reset-cam]');
       const fsBtn = this.querySelector<HTMLButtonElement>('[data-fullscreen]');
 
@@ -191,21 +202,54 @@ const rooms = [
       }
       if (signal.aborted) return;
 
-      let renderer: import('three').WebGLRenderer;
+      const CAM_VIEWS: Record<string, CameraPreset> = {
+        overview: { th: 0.66, ph: 1.05, r: 20.5, look: [-0.4, 2.8, 0.2] },
+        study: { th: 0.36, ph: 0.98, r: 10.6, look: [-1.1, 5.4, 1.0] },
+        living: { th: 0.72, ph: 1.08, r: 11.4, look: [1.5, 3.0, 0.4] },
+        pavilion: { th: 0.28, ph: 1.14, r: 10.8, look: [-0.3, 0.5, 1.6] },
+        hearth: { th: -0.44, ph: 1.04, r: 11.2, look: [-1.6, 2.7, -1.5] },
+        bridge: { th: -0.76, ph: 1.06, r: 11.4, look: [-5.8, 2.1, -1.3] },
+      };
+
+      let selectedRoom: string | null = null;
+      let hoveredRoom: string | null = null;
+      let focusRoomRef: (roomId: string | null) => void = () => {};
+
+      let stage: StageController;
       try {
-        renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+        stage = createArchitecturalStage(
+          THREE,
+          canvas,
+          signal,
+          {
+            fov: 36,
+            initialView: CAM_VIEWS.overview,
+            minRadius: 8,
+            maxRadius: 28,
+            autoRotateSpeed: 0.0005,
+            alpha: true,
+          },
+          () => {
+            if (!hoveredRoom) {
+              if (selectedRoom) focusRoomRef(null);
+              return;
+            }
+            if (selectedRoom === hoveredRoom) {
+              const room = roomMap.get(hoveredRoom);
+              if (room) window.location.href = room.href;
+              return;
+            }
+            focusRoomRef(hoveredRoom);
+          }
+        );
       } catch {
         fallback.hidden = false;
         fallback.textContent = 'WebGL is unavailable on this device. Use the index below to browse.';
         return;
       }
+      this.stage = stage;
 
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-
-      const scene = new THREE.Scene();
-      const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 160);
+      const { renderer, scene, world: houseRoot } = stage;
 
       // Lighting: warm architectural daylight + interior hearth glow for night/slate mode
       const hemi = new THREE.HemisphereLight(0xfffaf0, 0x777368, 0.88);
@@ -214,7 +258,7 @@ const rooms = [
       const sun = new THREE.DirectionalLight(0xfff1d8, 1.45);
       sun.position.set(13, 20, 14);
       sun.castShadow = true;
-      sun.shadow.mapSize.set(1024, 1024);
+      sun.shadow.mapSize.set(2048, 2048);
       sun.shadow.camera.near = 2;
       sun.shadow.camera.far = 55;
       const sd = 14;
@@ -227,9 +271,6 @@ const rooms = [
       const hearthLight = new THREE.PointLight(0xe04f3e, 0.6, 11);
       hearthLight.position.set(-1.6, 2.2, -0.3);
       scene.add(hearthLight);
-
-      const houseRoot = new THREE.Group();
-      scene.add(houseRoot);
 
       interface ArchModule {
         id: string;
@@ -328,8 +369,16 @@ const rooms = [
       (gridFloor.material as import('three').Material).opacity = 0.2;
       siteGroup.add(gridFloor);
 
+      const compass = createCardinalCompass(THREE, siteGroup, 12.2);
+      compass.group.position.y = -1.68;
+      compass.ringMat.color.setHex(0x8c877c);
+      compass.ringMat.opacity = 0.35;
+      compass.tickMat.color.setHex(0xb83a2d);
+      compass.tickMat.opacity = 0.72;
+
       // Stepped natural sandstone rock ledges (Fallingwater's boulder base)
-      const rockMat = new THREE.MeshStandardMaterial({ color: 0xc9c0af, roughness: 0.94, transparent: true, opacity: 0.7 });
+      const stoneTex = makeLimestoneTexture(THREE, 2, 2);
+      const rockMat = new THREE.MeshStandardMaterial({ map: stoneTex, color: 0xd8cfc0, roughness: 0.94, transparent: true, opacity: 0.75 });
       const rockEdgeMat = new THREE.LineBasicMaterial({ color: 0x5c574e, transparent: true, opacity: 0.45 });
       const ledges: Array<{ s: [number, number, number]; p: [number, number, number] }> = [
         { s: [8.5, 0.7, 5.4], p: [-2.4, -1.35, -0.8] },
@@ -485,26 +534,8 @@ const rooms = [
       // ===== INTERACTION STATE & CAMERA CHOREOGRAPHY =====
       let viewMode: MorphMode = 'exploded';
       let explodeFactor = 1.0; // 0 = assembled, 1 = fully exploded
-      let selectedRoom: string | null = null;
-      let hoveredRoom: string | null = null;
-
-      const CAM_VIEWS: Record<string, { th: number; ph: number; r: number; look: [number, number, number] }> = {
-        overview: { th: 0.66, ph: 1.05, r: 20.5, look: [-0.4, 2.8, 0.2] },
-        study: { th: 0.36, ph: 0.98, r: 10.6, look: [-1.1, 5.4, 1.0] },
-        living: { th: 0.72, ph: 1.08, r: 11.4, look: [1.5, 3.0, 0.4] },
-        pavilion: { th: 0.28, ph: 1.14, r: 10.8, look: [-0.3, 0.5, 1.6] },
-        hearth: { th: -0.44, ph: 1.04, r: 11.2, look: [-1.6, 2.7, -1.5] },
-        bridge: { th: -0.76, ph: 1.06, r: 11.4, look: [-5.8, 2.1, -1.3] },
-      };
-
-      let theta = CAM_VIEWS.overview.th;
-      let phi = CAM_VIEWS.overview.ph;
-      let radius = CAM_VIEWS.overview.r;
-      let targetTheta = theta;
-      let targetPhi = phi;
-      let targetRadius = radius;
-      const currentLook = new THREE.Vector3(...CAM_VIEWS.overview.look);
-      const desiredLook = currentLook.clone();
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      stage.setAutoRotatePaused(reducedMotion);
 
       const updateInspector = () => {
         const room = selectedRoom ? roomMap.get(selectedRoom) : hoveredRoom ? roomMap.get(hoveredRoom) : null;
@@ -521,7 +552,8 @@ const rooms = [
           }
           if (overviewBtn) overviewBtn.hidden = !selectedRoom;
         } else {
-          if (inspCode) inspCode.textContent = `MODE // ${viewMode.toUpperCase()} (${Math.round(explodeFactor * 100)}%)`;
+          const proj = stage.isOrtho() ? 'AXONOMETRIC' : 'MODE';
+          if (inspCode) inspCode.textContent = `${proj} // ${viewMode.toUpperCase()} (${Math.round(explodeFactor * 100)}%)`;
           if (inspTitle) inspTitle.textContent = 'Fallingwater Study';
           if (inspDesc) {
             inspDesc.textContent =
@@ -548,12 +580,21 @@ const rooms = [
       const focusRoom = (roomId: string | null) => {
         selectedRoom = roomId;
         const preset = roomId && CAM_VIEWS[roomId] ? CAM_VIEWS[roomId] : CAM_VIEWS.overview;
-        targetTheta = preset.th;
-        targetPhi = preset.ph;
-        targetRadius = preset.r;
-        desiredLook.set(...preset.look);
+        stage.focusView(preset);
+        stage.setAutoRotatePaused(Boolean(roomId) || reducedMotion);
         updateInspector();
       };
+      focusRoomRef = focusRoom;
+
+      const toggleOrtho = () => {
+        const next = !stage.isOrtho();
+        stage.setOrtho(next);
+        orthoBtn?.setAttribute('aria-pressed', String(next));
+        updateInspector();
+      };
+
+      orthoBtn?.addEventListener('click', toggleOrtho, { signal });
+      pngBtn?.addEventListener('click', () => stage.exportPng('fallingwater-study.png'), { signal });
 
       morphBtns.forEach((btn) => {
         btn.addEventListener('click', () => setMode((btn.dataset.morph as MorphMode) || 'exploded'), { signal });
@@ -597,12 +638,12 @@ const rooms = [
           fsBtn.setAttribute('aria-pressed', String(isFs));
           fsBtn.textContent = isFs ? 'Exit Fullscreen' : 'Expand';
           document.body.style.overflow = isFs ? 'hidden' : '';
-          resize();
+          stage.resize();
         },
         { signal }
       );
 
-      // Keyboard navigation: 1–5 rooms, 0/ESC overview, E toggle explode
+      // Keyboard navigation: 1–5 rooms, 0/ESC overview, E explode, O ortho, P PNG
       document.addEventListener(
         'keydown',
         (e) => {
@@ -617,7 +658,7 @@ const rooms = [
                 fsBtn.textContent = 'Expand';
               }
               document.body.style.overflow = '';
-              resize();
+              stage.resize();
             } else if (selectedRoom) {
               focusRoom(null);
             }
@@ -625,6 +666,10 @@ const rooms = [
             focusRoom(null);
           } else if (k === 'e') {
             setMode(explodeFactor > 0.5 ? 'assembled' : 'exploded');
+          } else if (k === 'o') {
+            toggleOrtho();
+          } else if (k === 'p') {
+            stage.exportPng('fallingwater-study.png');
           } else if (k >= '1' && k <= '5') {
             const picked = rooms[Number(k) - 1];
             if (picked) focusRoom(picked.id);
@@ -633,71 +678,8 @@ const rooms = [
         { signal }
       );
 
-      // Pointer drag orbit + click raycasting
-      const raycaster = new THREE.Raycaster();
-      const pointer = new THREE.Vector2(-9, -9);
-      let dragging = false;
-      let dragDist = 0;
-      let lastX = 0;
-      let lastY = 0;
-
-      canvas.addEventListener('pointerdown', (e) => {
-        dragging = true;
-        dragDist = 0;
-        lastX = e.clientX;
-        lastY = e.clientY;
-      }, { signal });
-      window.addEventListener('pointerup', () => { dragging = false; }, { signal });
-
-      canvas.addEventListener('pointermove', (e) => {
-        const rect = canvas.getBoundingClientRect();
-        pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-        pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-        if (dragging) {
-          const dx = e.clientX - lastX;
-          const dy = e.clientY - lastY;
-          dragDist += Math.hypot(dx, dy);
-          lastX = e.clientX;
-          lastY = e.clientY;
-          targetTheta -= dx * 0.006;
-          targetPhi = Math.max(0.42, Math.min(1.42, targetPhi - dy * 0.0045));
-        }
-      }, { signal });
-
-      canvas.addEventListener('wheel', (e) => {
-        e.preventDefault();
-        targetRadius = Math.max(8, Math.min(28, targetRadius + e.deltaY * 0.012));
-      }, { passive: false, signal });
-
-      canvas.addEventListener('click', () => {
-        if (dragDist > 6) return;
-        if (!hoveredRoom) {
-          if (selectedRoom) focusRoom(null);
-          return;
-        }
-        if (selectedRoom === hoveredRoom) {
-          const room = roomMap.get(hoveredRoom);
-          if (room) window.location.href = room.href;
-          return;
-        }
-        focusRoom(hoveredRoom);
-      }, { signal });
-
-      const resize = () => {
-        const wrap = canvas.parentElement;
-        if (!wrap) return;
-        const w = wrap.clientWidth || 800;
-        const h = wrap.clientHeight || 540;
-        camera.aspect = w / h;
-        camera.updateProjectionMatrix();
-        renderer.setSize(w, h, false);
-      };
-      window.addEventListener('resize', resize, { signal });
-      resize();
-
       const inkLight = new THREE.Color(0x141413);
       const inkDark = new THREE.Color(0xf3efe6);
-      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const clock = new THREE.Clock();
       const tempPos = new THREE.Vector3();
 
@@ -712,32 +694,18 @@ const rooms = [
         hemi.intensity = isSlate ? 0.42 : 0.88;
         sun.intensity = isSlate ? 0.95 : 1.45;
         hearthLight.intensity = isSlate ? 2.4 + Math.sin(t * 4) * 0.35 : 0.45;
-        rockMat.color.setHex(isSlate ? 0x2a2d2a : 0xc9c0af);
-        rockMat.opacity = viewMode === 'blueprint' ? 0.08 : 0.72;
-
-        if (!selectedRoom && !dragging && !reducedMotion) {
-          targetTheta += 0.0005;
-        }
+        rockMat.color.setHex(isSlate ? 0x3b3f3a : 0xd8cfc0);
+        rockMat.opacity = viewMode === 'blueprint' ? 0.08 : 0.75;
+        compass.ringMat.color.setHex(isSlate ? 0x5c6670 : 0x8c877c);
 
         const ease = reducedMotion ? 1 : 0.085;
-        theta += (targetTheta - theta) * ease;
-        phi += (targetPhi - phi) * ease;
-        radius += (targetRadius - radius) * ease;
-        currentLook.lerp(desiredLook, ease);
+        stage.updateCamera(ease);
 
-        camera.position.set(
-          currentLook.x + radius * Math.sin(phi) * Math.sin(theta),
-          currentLook.y + radius * Math.cos(phi),
-          currentLook.z + radius * Math.sin(phi) * Math.cos(theta)
-        );
-        camera.lookAt(currentLook);
-
-        raycaster.setFromCamera(pointer, camera);
-        const hits = raycaster.intersectObjects(clickableMeshes);
-        const nextHover = (hits[0]?.object?.userData?.roomId as string | undefined) || null;
+        const hit = stage.pickHit(clickableMeshes);
+        const nextHover = (hit?.object?.userData?.roomId as string | undefined) || null;
         if (nextHover !== hoveredRoom) {
           hoveredRoom = nextHover;
-          canvas.style.cursor = hoveredRoom ? 'pointer' : dragging ? 'grabbing' : 'grab';
+          canvas.style.cursor = hoveredRoom ? 'pointer' : 'grab';
           if (!selectedRoom) updateInspector();
         }
 
@@ -803,7 +771,7 @@ const rooms = [
           });
         }
 
-        renderer.render(scene, camera);
+        renderer.render(scene, stage.getActiveCamera());
         this.rafId = requestAnimationFrame(animateFrame);
       };
 

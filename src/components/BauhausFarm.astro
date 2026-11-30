@@ -76,10 +76,10 @@ const pavilions = [
       </h1>
     </div>
     <div class="bf-spec-grid font-mono-arch">
-      <div><span>LAT / LON</span><strong>41°52′N · 87°37′W</strong></div>
+      <div><span>PROJECTION</span><strong id="bfProjReadout">PERSP // 28°</strong></div>
       <div><span>HELIODON</span><strong id="bfSunReadout">ALT 58° · AZ 162°</strong></div>
       <div><span>STRUCTURE</span><strong>FLW × BAUHAUS</strong></div>
-      <div><span>DELIVERY</span><strong>100% STATIC</strong></div>
+      <div><span>ENGINE</span><strong>MODULAR THREE.JS</strong></div>
     </div>
   </div>
 
@@ -92,12 +92,14 @@ const pavilions = [
     </div>
 
     <div class="bf-actions">
-      <label class="bf-sun-ctrl" title="Rotate heliodon sun study azimuth">
-        <span>SUN STUDY</span>
+      <label class="bf-sun-ctrl" title="Rotate 3D heliodon sun study arch">
+        <span>HELIODON</span>
         <input type="range" id="bfSunRange" min="15" max="165" step="1" value="62" aria-label="Heliodon sun angle" />
       </label>
-      <button type="button" data-bf-explode aria-pressed="false">Explode [E]</button>
-      <button type="button" data-bf-reset>Plan [0]</button>
+      <button type="button" data-bf-ortho aria-pressed="false" title="Toggle true Isometric Axonometric projection (O)">Ortho [O]</button>
+      <button type="button" data-bf-explode aria-pressed="false" title="Explode roof slabs along datum lines (E)">Explode [E]</button>
+      <button type="button" data-bf-export title="Download hi-res architectural PNG plate (P)">PNG [P]</button>
+      <button type="button" data-bf-reset title="Reset camera to site plan (0)">Plan [0]</button>
       <button type="button" data-bf-expand aria-pressed="false">Expand</button>
     </div>
   </div>
@@ -112,7 +114,7 @@ const pavilions = [
       <div class="bf-insp-ref font-mono-arch" id="bfInspRef">SITE PLAN // 05 PAVILIONS</div>
       <h2 class="bf-insp-title font-display" id="bfInspTitle">Broadacre Compound</h2>
       <p class="bf-insp-desc" id="bfInspDesc">
-        A Frank Lloyd Wright × Bauhaus farm model on stepped topographic contours. Press [E] for an exploded axonometric section, [B] for cyanotype blueprint, or 1–5 to inspect any pavilion.
+        A Frank Lloyd Wright × Bauhaus farm model on stepped limestone contours. Press [O] for true Isometric Axonometric, [E] to explode cantilevers, [B] for Cyanotype Blueprint, or 1–5 to inspect any pavilion.
       </p>
       <div class="bf-insp-cta font-mono-arch">
         <a id="bfInspLink" href={sitePath('blog')} class="bf-enter" hidden>OPEN SECTION →</a>
@@ -124,7 +126,7 @@ const pavilions = [
     <div class="bf-scalebar font-mono-arch" aria-hidden="true">
       <span>0</span><span class="bf-bar-seg"></span><span>5M</span><span class="bf-bar-seg alt"></span><span>10M</span>
       <span class="bf-sep">·</span>
-      <span>DRAG ORBIT · KEYS 1–5 · [E] EXPLODE · [B] BLUEPRINT</span>
+      <span>1–5 PAVILIONS · [O] ORTHO · [E] EXPLODE · [B] BLUEPRINT · [P] PNG</span>
     </div>
   </div>
 
@@ -143,6 +145,10 @@ const pavilions = [
 </bauhaus-farm>
 
 <script>
+  import { createArchitecturalStage, type CameraPreset, type StageController } from '../lib/three/stage';
+  import { makeGlassGridTexture, makeLimestoneTexture, makeSolarTexture, makeTimberTexture } from '../lib/three/textures';
+  import { addOutlinedMesh, createCardinalCompass, createHeliodonRig, registerExplodable, type ExplodableEntry } from '../lib/three/primitives';
+
   interface PavilionMeta {
     id: string;
     code: string;
@@ -157,6 +163,7 @@ const pavilions = [
 
   class BauhausFarm extends HTMLElement {
     private controller?: AbortController;
+    private stage?: StageController;
     private rafId: number | null = null;
 
     connectedCallback() {
@@ -171,6 +178,8 @@ const pavilions = [
         cancelAnimationFrame(this.rafId);
         this.rafId = null;
       }
+      this.stage?.dispose();
+      this.stage = undefined;
       document.body.style.overflow = '';
       this.controller?.abort();
     }
@@ -180,8 +189,11 @@ const pavilions = [
       const fallback = this.querySelector<HTMLElement>('.bf-fallback');
       const sunRange = this.querySelector<HTMLInputElement>('#bfSunRange');
       const sunReadout = this.querySelector<HTMLElement>('#bfSunReadout');
+      const projReadout = this.querySelector<HTMLElement>('#bfProjReadout');
       const modeBtns = [...this.querySelectorAll<HTMLButtonElement>('[data-bf-mode]')];
+      const orthoBtn = this.querySelector<HTMLButtonElement>('[data-bf-ortho]');
       const explodeBtn = this.querySelector<HTMLButtonElement>('[data-bf-explode]');
+      const exportBtn = this.querySelector<HTMLButtonElement>('[data-bf-export]');
       const resetBtn = this.querySelector<HTMLButtonElement>('[data-bf-reset]');
       const expandBtn = this.querySelector<HTMLButtonElement>('[data-bf-expand]');
       const selectBtns = [...this.querySelectorAll<HTMLButtonElement>('[data-bf-select]')];
@@ -205,35 +217,57 @@ const pavilions = [
       }
       if (signal.aborted) return;
 
-      let renderer: import('three').WebGLRenderer;
+      const CAM_VIEWS: Record<string, CameraPreset> = {
+        overview: { th: 0.62, ph: 0.96, r: 24.0, look: [0, 1.0, 0.2] },
+        conservatory: { th: 0.35, ph: 1.0, r: 11.2, look: [-0.85, 1.5, -0.25] },
+        barn: { th: 0.78, ph: 1.02, r: 11.8, look: [4.2, 1.35, -1.6] },
+        silo: { th: -0.32, ph: 0.94, r: 12.6, look: [-2.6, 2.7, -2.1] },
+        archive: { th: 0.85, ph: 1.02, r: 11.2, look: [4.2, 1.1, 2.3] },
+        cistern: { th: -0.78, ph: 1.02, r: 10.8, look: [-4.6, 1.1, 0.9] },
+      };
+
+      let selectedPav: string | null = null;
+      let hoveredPav: string | null = null;
+
+      let stage: StageController;
       try {
-        renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+        stage = createArchitecturalStage(
+          THREE,
+          canvas,
+          signal,
+          { fov: 28, initialView: CAM_VIEWS.overview, autoRotateSpeed: 0.00032 },
+          () => {
+            if (!hoveredPav) {
+              if (selectedPav) focusPav(null);
+              return;
+            }
+            if (selectedPav === hoveredPav) {
+              const p = pavMap.get(hoveredPav);
+              if (p) window.location.href = p.href;
+              return;
+            }
+            focusPav(hoveredPav);
+          }
+        );
       } catch {
         fallback.hidden = false;
         fallback.textContent = 'WebGL is unavailable on this device.';
         return;
       }
-
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-      renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.04;
-
-      const scene = new THREE.Scene();
+      this.stage = stage;
+      const { scene, world, renderer } = stage;
       scene.background = new THREE.Color(0xf4f2ec);
-      const camera = new THREE.PerspectiveCamera(28, 1, 0.1, 220);
 
-      // ===== STUDIO HELIODON LIGHTING =====
-      const hemi = new THREE.HemisphereLight(0xffffff, 0xd8d3c8, 0.92);
+      // ===== STUDIO HELIODON LIGHTING + VISIBLE 3D SUN ARCH =====
+      const hemi = new THREE.HemisphereLight(0xffffff, 0xd8d3c8, 0.94);
       scene.add(hemi);
 
-      const sunLight = new THREE.DirectionalLight(0xfffcf4, 1.55);
+      const sunLight = new THREE.DirectionalLight(0xfffcf4, 1.58);
       sunLight.castShadow = true;
       sunLight.shadow.mapSize.set(2048, 2048);
       sunLight.shadow.camera.near = 2;
-      sunLight.shadow.camera.far = 75;
-      const sd = 17;
+      sunLight.shadow.camera.far = 80;
+      const sd = 17.5;
       sunLight.shadow.camera.left = -sd;
       sunLight.shadow.camera.right = sd;
       sunLight.shadow.camera.top = sd;
@@ -242,74 +276,73 @@ const pavilions = [
       sunLight.shadow.normalBias = 0.02;
       scene.add(sunLight);
 
-      const fillLight = new THREE.DirectionalLight(0xcfe0ff, 0.35);
+      const fillLight = new THREE.DirectionalLight(0xcfe0ff, 0.36);
       fillLight.position.set(-14, 10, -12);
       scene.add(fillLight);
 
-      const world = new THREE.Group();
-      scene.add(world);
+      const heliodon = createHeliodonRig(THREE, scene, 13.4);
+      const compass = createCardinalCompass(THREE, world, 11.4);
 
-      // ===== MATERIAL SYSTEM (DYNAMICALLY SWAPPABLE ACROSS MODEL / BLUEPRINT / WIREFRAME) =====
-      const solidMaterials: Array<{ mat: import('three').MeshStandardMaterial; modelHex: number; bpHex: number; wireHex: number; modelOp?: number }> = [];
-      const edgeMaterials: import('three').LineBasicMaterial[] = [];
+      // ===== PROCEDURAL TEXTURES & SWAPPABLE ARCHITECTURAL MATERIALS =====
+      const limestoneTex = makeLimestoneTexture(THREE, 3, 3);
+      const solarTex = makeSolarTexture(THREE, 2, 2);
+      const timberTex = makeTimberTexture(THREE, 2, 2);
+      const glassTex = makeGlassGridTexture(THREE, 3, 2);
 
-      const makeArchMat = (modelHex: number, bpHex: number, wireHex = 0xf4f2ec, opts: { roughness?: number; metalness?: number; transparent?: boolean; opacity?: number } = {}) => {
+      const solidMaterials: Array<{
+        mat: import('three').MeshStandardMaterial;
+        modelHex: number;
+        bpHex: number;
+        wireHex: number;
+        modelMap: import('three').Texture | null;
+        modelOp: number;
+      }> = [];
+
+      const makeArchMat = (
+        modelHex: number,
+        bpHex: number,
+        wireHex = 0xf4f2ec,
+        opts: { map?: import('three').Texture; roughness?: number; metalness?: number; opacity?: number } = {}
+      ) => {
+        const op = opts.opacity ?? 1;
         const mat = new THREE.MeshStandardMaterial({
           color: modelHex,
+          map: opts.map ?? null,
           roughness: opts.roughness ?? 0.86,
           metalness: opts.metalness ?? 0.05,
-          transparent: opts.transparent ?? false,
-          opacity: opts.opacity ?? 1,
+          transparent: op < 1,
+          opacity: op,
           polygonOffset: true,
           polygonOffsetFactor: 1,
           polygonOffsetUnits: 1,
         });
-        solidMaterials.push({ mat, modelHex, bpHex, wireHex, modelOp: opts.opacity ?? 1 });
+        solidMaterials.push({ mat, modelHex, bpHex, wireHex, modelMap: opts.map ?? null, modelOp: op });
         return mat;
       };
 
-      const foamMat = makeArchMat(0xf1eee6, 0x103159, 0xf4f2ec, { roughness: 0.92 });
-      const travertineMat = makeArchMat(0xe2ddd0, 0x143b6b, 0xf4f2ec, { roughness: 0.9 });
+      const foamMat = makeArchMat(0xf4f1ea, 0x103159, 0xf4f2ec, { roughness: 0.92 });
+      const travertineMat = makeArchMat(0xffffff, 0x143b6b, 0xf4f2ec, { map: limestoneTex, roughness: 0.92 });
+      const timberMat = makeArchMat(0xffffff, 0x1a467d, 0xf4f2ec, { map: timberTex, roughness: 0.78 });
+      const solarMat = makeArchMat(0xffffff, 0x1b4d89, 0xf4f2ec, { map: solarTex, roughness: 0.24, metalness: 0.52 });
       const slateMat = makeArchMat(0x22262b, 0x0b223f, 0xf4f2ec, { roughness: 0.65 });
       const redMat = makeArchMat(0xd63324, 0x1b4d89, 0xf4f2ec, { roughness: 0.55 });
       const blueMat = makeArchMat(0x1648c4, 0x1b4d89, 0xf4f2ec, { roughness: 0.45, metalness: 0.15 });
       const ochreMat = makeArchMat(0xdda019, 0x1a467d, 0xf4f2ec, { roughness: 0.5 });
-      const glassMat = makeArchMat(0xd9e8f5, 0x2665ad, 0xf4f2ec, { roughness: 0.12, metalness: 0.2, transparent: true, opacity: 0.42 });
-      const canalMat = makeArchMat(0x2b6cb0, 0x1b5294, 0xf4f2ec, { roughness: 0.15, metalness: 0.25, transparent: true, opacity: 0.78 });
+      const glassMat = makeArchMat(0xffffff, 0x2665ad, 0xf4f2ec, { map: glassTex, roughness: 0.12, metalness: 0.2, opacity: 0.46 });
+      const canalMat = makeArchMat(0x2b6cb0, 0x1b5294, 0xf4f2ec, { roughness: 0.14, metalness: 0.3, opacity: 0.8 });
 
       const edgeInkMat = new THREE.LineBasicMaterial({ color: 0x14171c, transparent: true, opacity: 0.88 });
-      const edgeAccentMat = new THREE.LineBasicMaterial({ color: 0x1648c4, transparent: true, opacity: 0.75 });
-      const contourLineMat = new THREE.LineBasicMaterial({ color: 0x1648c4, transparent: true, opacity: 0.36 });
+      const edgeAccentMat = new THREE.LineBasicMaterial({ color: 0x1648c4, transparent: true, opacity: 0.76 });
+      const contourLineMat = new THREE.LineBasicMaterial({ color: 0x1648c4, transparent: true, opacity: 0.38 });
       const guideDashMat = new THREE.LineDashedMaterial({ color: 0xd63324, dashSize: 0.16, gapSize: 0.12, transparent: true, opacity: 0 });
-      edgeMaterials.push(edgeInkMat, edgeAccentMat);
 
-      // Helper: create a crisp architectural box/cylinder/sphere with EdgesGeometry wireframe attached
-      const addOutlined = (
-        parent: import('three').Object3D,
-        geo: import('three').BufferGeometry,
-        mat: import('three').Material,
-        pos: [number, number, number] = [0, 0, 0],
-        edgeMat: import('three').LineBasicMaterial = edgeInkMat,
-        threshold = 18
-      ) => {
-        const mesh = new THREE.Mesh(geo, mat);
-        mesh.position.set(...pos);
-        mesh.castShadow = true;
-        mesh.receiveShadow = true;
-        const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo, threshold), edgeMat);
-        mesh.add(edges);
-        parent.add(mesh);
-        return mesh;
-      };
-
-      // ===== SWISS DRAFTING BASEPLATE & TOPOGRAPHIC CONTOUR SITE MODEL =====
+      // ===== SWISS DRAFTING BASEPLATE & STEPPED LIMESTONE CONTOURS =====
       const gridHelper = new THREE.GridHelper(28, 28, 0x1648c4, 0xc7c2b6);
       gridHelper.position.y = -0.02;
       (gridHelper.material as import('three').Material).transparent = true;
-      (gridHelper.material as import('three').Material).opacity = 0.42;
+      (gridHelper.material as import('three').Material).opacity = 0.4;
       world.add(gridHelper);
 
-      // Stepped architectural foamcore contour terraces (like a real FLW architectural site model)
       const contours = [
         { rx: 9.6, rz: 7.4, y: 0.12, h: 0.24, x: 0, z: 0 },
         { rx: 7.2, rz: 5.5, y: 0.46, h: 0.44, x: -0.9, z: -0.7 },
@@ -318,7 +351,7 @@ const pavilions = [
       contours.forEach((c) => {
         const shape = new THREE.Shape();
         shape.absellipse(0, 0, c.rx, c.rz, 0, Math.PI * 2, false, 0);
-        const geo = new THREE.ExtrudeGeometry(shape, { depth: c.h, bevelEnabled: false, curveSegments: 48 });
+        const geo = new THREE.ExtrudeGeometry(shape, { depth: c.h, bevelEnabled: false, curveSegments: 52 });
         geo.rotateX(Math.PI / 2);
         const m = new THREE.Mesh(geo, travertineMat);
         m.position.set(c.x, c.y + c.h * 0.5, c.z);
@@ -326,41 +359,27 @@ const pavilions = [
         m.castShadow = true;
         world.add(m);
 
-        // Crisp topographic contour ring line
         const pts = shape.getPoints(64).map((p) => new THREE.Vector3(p.x + c.x, c.y + c.h * 0.5 + 0.015, p.y + c.z));
-        const loop = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), contourLineMat);
-        world.add(loop);
+        world.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(pts), contourLineMat));
       });
 
-      // Architectural Linear Reflection Canal cutting cleanly through the site
-      const canal = addOutlined(world, new THREE.BoxGeometry(1.4, 0.16, 13.6), canalMat, [1.55, 0.26, 0.4], edgeAccentMat);
+      // Linear Reflection Canal + animated shimmer bars + cantilevered footbridge
+      const canal = addOutlinedMesh(THREE, world, new THREE.BoxGeometry(1.42, 0.16, 13.6), canalMat, [1.55, 0.26, 0.4], edgeAccentMat);
       canal.castShadow = false;
-      // Crisp cantilevered concrete footbridge over the canal
-      addOutlined(world, new THREE.BoxGeometry(2.5, 0.12, 1.0), foamMat, [1.55, 0.48, 1.35]);
-      addOutlined(world, new THREE.BoxGeometry(2.5, 0.06, 0.06), redMat, [1.55, 0.85, 1.82]);
-
-      // Track explodable upper layers & dashed vertical datum guides
-      const explodables: Array<{ obj: import('three').Object3D; restY: number; lift: number }> = [];
-      const addExplodable = (obj: import('three').Object3D, lift: number, parent: import('three').Object3D, guideOffsets: [number, number][] = []) => {
-        explodables.push({ obj, restY: obj.position.y, lift });
-        guideOffsets.forEach(([gx, gz]) => {
-          const gGeo = new THREE.BufferGeometry().setFromPoints([
-            new THREE.Vector3(gx, 0, gz),
-            new THREE.Vector3(gx, obj.position.y + lift + 0.4, gz),
-          ]);
-          const line = new THREE.Line(gGeo, guideDashMat);
-          line.computeLineDistances();
-          parent.add(line);
-        });
-      };
-
-      // Track clickable pavilions
-      interface PavilionEntry {
-        id: string;
-        group: import('three').Group;
-        baseY: number;
+      const shimmerBars: import('three').Mesh[] = [];
+      const shimmerMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.28 });
+      for (let i = 0; i < 7; i++) {
+        const bar = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.12), shimmerMat);
+        bar.rotation.x = -Math.PI / 2;
+        bar.position.set(1.55, 0.35, -5.2 + i * 1.9);
+        world.add(bar);
+        shimmerBars.push(bar);
       }
-      const pavilionGroups: PavilionEntry[] = [];
+      addOutlinedMesh(THREE, world, new THREE.BoxGeometry(2.5, 0.12, 1.0), foamMat, [1.55, 0.48, 1.35], edgeInkMat);
+      addOutlinedMesh(THREE, world, new THREE.BoxGeometry(2.5, 0.06, 0.06), redMat, [1.55, 0.85, 1.82], edgeInkMat);
+
+      const explodables: ExplodableEntry[] = [];
+      const pavilionGroups: Array<{ id: string; group: import('three').Group; baseY: number }> = [];
       const hitMeshes: import('three').Mesh[] = [];
 
       const registerPavilion = (id: string, group: import('three').Group, pos: [number, number, number]) => {
@@ -376,205 +395,191 @@ const pavilions = [
         pavilionGroups.push({ id, group, baseY: pos[1] });
       };
 
-      // ===== 01 · CANTILEVERED CONSERVATORY (Fallingwater × Bauhaus Dessau) =====
+      // ===== 01 · CANTILEVERED CONSERVATORY =====
       const conservatory = new THREE.Group();
-      // Ground masonry core + vermilion vertical structural spine
-      addOutlined(conservatory, new THREE.BoxGeometry(3.2, 0.36, 2.2), foamMat, [0, 0.18, 0]);
-      addOutlined(conservatory, new THREE.BoxGeometry(0.42, 2.15, 0.72), redMat, [-1.15, 1.08, -0.45]);
-      // Glass curtain wall box + precision mullions
-      addOutlined(conservatory, new THREE.BoxGeometry(2.7, 1.25, 1.85), glassMat, [0.15, 0.98, 0], edgeAccentMat);
+      addOutlinedMesh(THREE, conservatory, new THREE.BoxGeometry(3.2, 0.36, 2.2), travertineMat, [0, 0.18, 0], edgeInkMat);
+      addOutlinedMesh(THREE, conservatory, new THREE.BoxGeometry(0.42, 2.15, 0.72), redMat, [-1.15, 1.08, -0.45], edgeInkMat);
+      addOutlinedMesh(THREE, conservatory, new THREE.BoxGeometry(2.7, 1.25, 1.85), glassMat, [0.15, 0.98, 0], edgeAccentMat);
       for (let mx = -0.9; mx <= 1.2; mx += 0.7) {
-        addOutlined(conservatory, new THREE.BoxGeometry(0.05, 1.28, 1.9), slateMat, [mx, 0.98, 0]);
+        addOutlinedMesh(THREE, conservatory, new THREE.BoxGeometry(0.05, 1.28, 1.9), slateMat, [mx, 0.98, 0], edgeInkMat);
       }
-      // Interior geometric botanical plinths (visible when exploded!)
-      addOutlined(conservatory, new THREE.BoxGeometry(1.7, 0.22, 0.65), ochreMat, [0.25, 0.48, 0]);
-      addOutlined(conservatory, new THREE.IcosahedronGeometry(0.32, 1), blueMat, [-0.15, 0.85, 0], edgeInkMat, 25);
-      addOutlined(conservatory, new THREE.IcosahedronGeometry(0.26, 1), redMat, [0.65, 0.82, 0.1], edgeInkMat, 25);
+      addOutlinedMesh(THREE, conservatory, new THREE.BoxGeometry(1.7, 0.22, 0.65), timberMat, [0.25, 0.48, 0], edgeInkMat);
+      addOutlinedMesh(THREE, conservatory, new THREE.IcosahedronGeometry(0.32, 1), blueMat, [-0.15, 0.85, 0], edgeInkMat, 25);
+      addOutlinedMesh(THREE, conservatory, new THREE.IcosahedronGeometry(0.26, 1), redMat, [0.65, 0.82, 0.1], edgeInkMat, 25);
 
-      // Explodable dramatic double-cantilevered FLW roof slabs!
       const consRoof = new THREE.Group();
       consRoof.position.y = 1.66;
-      addOutlined(consRoof, new THREE.BoxGeometry(4.4, 0.18, 2.6), foamMat, [0.45, 0, 0]);
-      addOutlined(consRoof, new THREE.BoxGeometry(2.6, 0.16, 1.8), foamMat, [-0.35, 0.34, -0.2]);
-      addOutlined(consRoof, new THREE.BoxGeometry(1.8, 0.08, 1.1), blueMat, [-0.35, 0.46, -0.2]);
+      addOutlinedMesh(THREE, consRoof, new THREE.BoxGeometry(4.45, 0.18, 2.65), foamMat, [0.45, 0, 0], edgeInkMat);
+      addOutlinedMesh(THREE, consRoof, new THREE.BoxGeometry(2.6, 0.16, 1.8), foamMat, [-0.35, 0.34, -0.2], edgeInkMat);
+      addOutlinedMesh(THREE, consRoof, new THREE.BoxGeometry(1.8, 0.08, 1.1), solarMat, [-0.35, 0.46, -0.2], edgeInkMat);
       conservatory.add(consRoof);
-      addExplodable(consRoof, 1.55, conservatory, [[-1.5, -1.0], [1.6, 1.0]]);
+      registerExplodable(THREE, explodables, consRoof, 1.55, conservatory, guideDashMat, [[-1.5, -1.0], [1.6, 1.0]]);
       registerPavilion('conservatory', conservatory, [-0.85, 0.68, -0.25]);
 
-      // ===== 02 · BROADACRE SOLAR BARN (Prairie School × Bauhaus) =====
+      // ===== 02 · BROADACRE SOLAR BARN =====
       const barn = new THREE.Group();
-      addOutlined(barn, new THREE.BoxGeometry(3.8, 0.28, 2.5), foamMat, [0, 0.14, 0]);
-      addOutlined(barn, new THREE.BoxGeometry(3.3, 1.35, 2.0), foamMat, [0, 0.95, 0]);
-      // Continuous Prairie clerestory ribbon window
-      addOutlined(barn, new THREE.BoxGeometry(3.36, 0.42, 2.06), glassMat, [0, 1.32, 0], edgeAccentMat);
-      // Interior presentation screen wall (visible when exploded!)
-      addOutlined(barn, new THREE.BoxGeometry(0.12, 0.85, 1.3), ochreMat, [-0.95, 0.72, 0]);
-      addOutlined(barn, new THREE.BoxGeometry(1.2, 0.14, 0.8), slateMat, [0.35, 0.45, 0]);
-      // Explodable deep cantilevered Prairie hip/flat roof + Cobalt solar louver array
+      addOutlinedMesh(THREE, barn, new THREE.BoxGeometry(3.8, 0.28, 2.5), travertineMat, [0, 0.14, 0], edgeInkMat);
+      addOutlinedMesh(THREE, barn, new THREE.BoxGeometry(3.3, 1.35, 2.0), foamMat, [0, 0.95, 0], edgeInkMat);
+      addOutlinedMesh(THREE, barn, new THREE.BoxGeometry(3.36, 0.42, 2.06), glassMat, [0, 1.32, 0], edgeAccentMat);
+      addOutlinedMesh(THREE, barn, new THREE.BoxGeometry(0.12, 0.85, 1.3), ochreMat, [-0.95, 0.72, 0], edgeInkMat);
+      addOutlinedMesh(THREE, barn, new THREE.BoxGeometry(1.2, 0.14, 0.8), slateMat, [0.35, 0.45, 0], edgeInkMat);
+
       const barnRoof = new THREE.Group();
       barnRoof.position.y = 1.72;
-      addOutlined(barnRoof, new THREE.BoxGeometry(4.75, 0.16, 3.1), foamMat, [0, 0, 0]);
+      addOutlinedMesh(THREE, barnRoof, new THREE.BoxGeometry(4.75, 0.16, 3.1), foamMat, [0, 0, 0], edgeInkMat);
       for (let lx = -1.75; lx <= 1.75; lx += 0.7) {
-        const louver = addOutlined(barnRoof, new THREE.BoxGeometry(0.56, 0.07, 2.45), blueMat, [lx, 0.24, 0]);
+        const louver = addOutlinedMesh(THREE, barnRoof, new THREE.BoxGeometry(0.56, 0.07, 2.45), solarMat, [lx, 0.24, 0], edgeInkMat);
         louver.rotation.z = -0.26;
       }
-      addOutlined(barnRoof, new THREE.BoxGeometry(4.1, 0.06, 0.08), ochreMat, [0, 0.14, 1.32]);
+      addOutlinedMesh(THREE, barnRoof, new THREE.BoxGeometry(4.1, 0.06, 0.08), ochreMat, [0, 0.14, 1.32], edgeInkMat);
       barn.add(barnRoof);
-      addExplodable(barnRoof, 1.65, barn, [[-1.8, -1.1], [1.8, 1.1]]);
+      registerExplodable(THREE, explodables, barnRoof, 1.65, barn, guideDashMat, [[-1.8, -1.1], [1.8, 1.1]]);
       registerPavilion('barn', barn, [4.3, 0.24, -1.6]);
 
-      // ===== 03 · DESSAU WIND SILO & WATERWHEEL (Mini-Games) =====
+      // ===== 03 · DESSAU WIND SILO =====
       const silo = new THREE.Group();
-      addOutlined(silo, new THREE.CylinderGeometry(0.86, 0.86, 2.75, 24), foamMat, [0, 1.38, 0], edgeInkMat, 30);
-      // Horizontal Bauhaus gallery band
-      addOutlined(silo, new THREE.CylinderGeometry(0.9, 0.9, 0.34, 24), glassMat, [0, 2.2, 0], edgeAccentMat, 30);
-      // Annex cantilevered game studio
-      addOutlined(silo, new THREE.BoxGeometry(1.9, 1.15, 1.4), foamMat, [1.2, 0.58, 0.45]);
-      addOutlined(silo, new THREE.BoxGeometry(2.35, 0.12, 1.75), redMat, [1.3, 1.22, 0.45]);
-      // Explodable geometric Bauhaus Vertical Wind Rotor (Red / Blue / Ochre fins!)
+      addOutlinedMesh(THREE, silo, new THREE.CylinderGeometry(0.86, 0.86, 2.75, 24), foamMat, [0, 1.38, 0], edgeInkMat, 30);
+      addOutlinedMesh(THREE, silo, new THREE.CylinderGeometry(0.9, 0.9, 0.34, 24), glassMat, [0, 2.2, 0], edgeAccentMat, 30);
+      addOutlinedMesh(THREE, silo, new THREE.BoxGeometry(1.9, 1.15, 1.4), foamMat, [1.2, 0.58, 0.45], edgeInkMat);
+      addOutlinedMesh(THREE, silo, new THREE.BoxGeometry(2.35, 0.12, 1.75), redMat, [1.3, 1.22, 0.45], edgeInkMat);
+
       const rotorCrown = new THREE.Group();
       rotorCrown.position.y = 2.8;
       const rotorSpin = new THREE.Group();
-      addOutlined(rotorSpin, new THREE.CylinderGeometry(0.06, 0.06, 2.1, 10), slateMat, [0, 1.05, 0]);
+      addOutlinedMesh(THREE, rotorSpin, new THREE.CylinderGeometry(0.06, 0.06, 2.1, 10), slateMat, [0, 1.05, 0], edgeInkMat);
       const finMats = [redMat, blueMat, ochreMat];
       for (let f = 0; f < 3; f++) {
-        const a = (f * Math.PI * 2) / 3;
         const arm = new THREE.Group();
-        arm.rotation.y = a;
-        addOutlined(arm, new THREE.BoxGeometry(0.72, 0.05, 0.05), slateMat, [0.36, 0.45, 0]);
-        addOutlined(arm, new THREE.BoxGeometry(0.72, 0.05, 0.05), slateMat, [0.36, 1.65, 0]);
-        addOutlined(arm, new THREE.BoxGeometry(0.1, 1.55, 0.34), finMats[f], [0.72, 1.05, 0]);
+        arm.rotation.y = (f * Math.PI * 2) / 3;
+        addOutlinedMesh(THREE, arm, new THREE.BoxGeometry(0.72, 0.05, 0.05), slateMat, [0.36, 0.45, 0], edgeInkMat);
+        addOutlinedMesh(THREE, arm, new THREE.BoxGeometry(0.72, 0.05, 0.05), slateMat, [0.36, 1.65, 0], edgeInkMat);
+        addOutlinedMesh(THREE, arm, new THREE.BoxGeometry(0.1, 1.55, 0.34), finMats[f], [0.72, 1.05, 0], edgeInkMat);
         rotorSpin.add(arm);
       }
       rotorCrown.add(rotorSpin);
       silo.add(rotorCrown);
-      addExplodable(rotorCrown, 1.35, silo, [[0, 0]]);
+      registerExplodable(THREE, explodables, rotorCrown, 1.35, silo, guideDashMat, [[0, 0]]);
       registerPavilion('silo', silo, [-2.75, 1.12, -2.15]);
 
-      // ===== 04 · USONIAN SEED ARCHIVE & SWISS-GRID ORCHARD (Reading List) =====
+      // ===== 04 · USONIAN SEED ARCHIVE =====
       const archive = new THREE.Group();
-      addOutlined(archive, new THREE.BoxGeometry(2.4, 0.24, 2.0), foamMat, [0, 0.12, 0]);
-      // Rhythmic Usonian vertical architectural fins
+      addOutlinedMesh(THREE, archive, new THREE.BoxGeometry(2.4, 0.24, 2.0), travertineMat, [0, 0.12, 0], edgeInkMat);
       for (let fx = -0.95; fx <= 0.96; fx += 0.38) {
-        addOutlined(archive, new THREE.BoxGeometry(0.08, 1.15, 0.24), ochreMat, [fx, 0.8, 0.84]);
-        addOutlined(archive, new THREE.BoxGeometry(0.08, 1.15, 0.24), ochreMat, [fx, 0.8, -0.84]);
+        addOutlinedMesh(THREE, archive, new THREE.BoxGeometry(0.08, 1.15, 0.24), timberMat, [fx, 0.8, 0.84], edgeInkMat);
+        addOutlinedMesh(THREE, archive, new THREE.BoxGeometry(0.08, 1.15, 0.24), timberMat, [fx, 0.8, -0.84], edgeInkMat);
       }
-      addOutlined(archive, new THREE.BoxGeometry(1.9, 1.05, 1.4), glassMat, [0, 0.76, 0], edgeAccentMat);
-      // Explodable floating Usonian flat roof + clerestory skylight
+      addOutlinedMesh(THREE, archive, new THREE.BoxGeometry(1.9, 1.05, 1.4), glassMat, [0, 0.76, 0], edgeAccentMat);
+
       const archRoof = new THREE.Group();
       archRoof.position.y = 1.44;
-      addOutlined(archRoof, new THREE.BoxGeometry(3.15, 0.16, 2.55), foamMat, [0.15, 0, 0]);
-      addOutlined(archRoof, new THREE.BoxGeometry(1.15, 0.22, 0.95), blueMat, [-0.35, 0.18, 0]);
+      addOutlinedMesh(THREE, archRoof, new THREE.BoxGeometry(3.15, 0.16, 2.55), foamMat, [0.15, 0, 0], edgeInkMat);
+      addOutlinedMesh(THREE, archRoof, new THREE.BoxGeometry(1.15, 0.22, 0.95), blueMat, [-0.35, 0.18, 0], edgeInkMat);
       archive.add(archRoof);
-      addExplodable(archRoof, 1.45, archive, [[-1.1, -0.9], [1.1, 0.9]]);
+      registerExplodable(THREE, explodables, archRoof, 1.45, archive, guideDashMat, [[-1.1, -0.9], [1.1, 0.9]]);
 
-      // Strict Swiss-grid architectural orchard (2×2 geometric trees with meridian rings)
       const treeCoords: [number, number][] = [[-1.4, 1.9], [-0.2, 1.9], [1.0, 1.9], [2.0, 0.4]];
       treeCoords.forEach(([tx, tz], idx) => {
         const tg = new THREE.Group();
         tg.position.set(tx, 0, tz);
-        addOutlined(tg, new THREE.CylinderGeometry(0.05, 0.06, 0.9, 8), slateMat, [0, 0.45, 0]);
-        addOutlined(tg, new THREE.IcosahedronGeometry(0.42, 1), idx % 2 === 0 ? foamMat : ochreMat, [0, 1.18, 0], edgeInkMat, 22);
+        addOutlinedMesh(THREE, tg, new THREE.CylinderGeometry(0.05, 0.06, 0.9, 8), slateMat, [0, 0.45, 0], edgeInkMat);
+        addOutlinedMesh(THREE, tg, new THREE.IcosahedronGeometry(0.42, 1), idx % 2 === 0 ? foamMat : ochreMat, [0, 1.18, 0], edgeInkMat, 22);
         archive.add(tg);
       });
       registerPavilion('archive', archive, [4.25, 0.24, 2.35]);
 
-      // ===== 05 · PRIMARY-FORM CISTERN & TOOL PAVILION (Resources) =====
+      // ===== 05 · PRIMARY-FORM CISTERN & TOOL PAVILION =====
       const cistern = new THREE.Group();
-      // Cylinder (Cobalt rainwater cistern) + Cube (Foamcore tool studio) + Plane (Ochre pergola)
-      addOutlined(cistern, new THREE.CylinderGeometry(0.66, 0.66, 1.55, 20), blueMat, [1.25, 0.78, -0.1], edgeInkMat, 28);
-      addOutlined(cistern, new THREE.BoxGeometry(1.85, 1.22, 1.5), foamMat, [-0.35, 0.61, 0]);
-      // Vermilion architectural conduit pipe linking shed and cistern
-      addOutlined(cistern, new THREE.CylinderGeometry(0.06, 0.06, 0.95, 8), redMat, [0.55, 1.18, -0.1]).rotation.z = Math.PI / 2;
-      // Explodable cantilevered ochre pergola slab
+      addOutlinedMesh(THREE, cistern, new THREE.CylinderGeometry(0.66, 0.66, 1.55, 20), blueMat, [1.25, 0.78, -0.1], edgeInkMat, 28);
+      addOutlinedMesh(THREE, cistern, new THREE.BoxGeometry(1.85, 1.22, 1.5), foamMat, [-0.35, 0.61, 0], edgeInkMat);
+      addOutlinedMesh(THREE, cistern, new THREE.CylinderGeometry(0.06, 0.06, 0.95, 8), redMat, [0.55, 1.18, -0.1], edgeInkMat).rotation.z = Math.PI / 2;
+
       const cisRoof = new THREE.Group();
       cisRoof.position.y = 1.32;
-      addOutlined(cisRoof, new THREE.BoxGeometry(2.65, 0.14, 2.05), ochreMat, [-0.2, 0, 0]);
+      addOutlinedMesh(THREE, cisRoof, new THREE.BoxGeometry(2.65, 0.14, 2.05), timberMat, [-0.2, 0, 0], edgeInkMat);
       cistern.add(cisRoof);
-      addExplodable(cisRoof, 1.35, cistern, [[-1.2, -0.7], [0.5, 0.7]]);
+      registerExplodable(THREE, explodables, cisRoof, 1.35, cistern, guideDashMat, [[-1.2, -0.7], [0.5, 0.7]]);
       registerPavilion('cistern', cistern, [-4.75, 0.24, 0.9]);
 
-      // Raised Geometric Planter Grid (SW Quadrant — Swiss Modular Crop Beds)
+      // Raised Geometric Planter Grid (SW Quadrant)
       for (let r = 0; r < 3; r++) {
         for (let c = 0; c < 3; c++) {
           const px = -3.8 + c * 1.15;
           const pz = 2.85 + r * 0.95;
-          addOutlined(world, new THREE.BoxGeometry(0.92, 0.22, 0.68), foamMat, [px, 0.35, pz]);
-          addOutlined(world, new THREE.BoxGeometry(0.72, 0.14, 0.48), (r + c) % 3 === 0 ? ochreMat : (r + c) % 3 === 1 ? redMat : blueMat, [px, 0.5, pz]);
+          addOutlinedMesh(THREE, world, new THREE.BoxGeometry(0.92, 0.22, 0.68), foamMat, [px, 0.35, pz], edgeInkMat);
+          addOutlinedMesh(THREE, world, new THREE.BoxGeometry(0.72, 0.14, 0.48), (r + c) % 3 === 0 ? ochreMat : (r + c) % 3 === 1 ? redMat : blueMat, [px, 0.5, pz], edgeInkMat);
         }
       }
 
-      // ===== RENDER MODE & HELIODON SUN STUDY =====
+      // ===== RENDER MODES, ORTHO TOGGLE & HELIODON =====
       type RenderMode = 'model' | 'blueprint' | 'wireframe';
-      let renderMode: RenderMode = 'model';
       let exploded = false;
       let explodeProgress = 0;
 
       const applyRenderMode = (mode: RenderMode) => {
-        renderMode = mode;
         this.dataset.renderMode = mode;
         modeBtns.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.bfMode === mode)));
 
         if (mode === 'blueprint') {
           scene.background = new THREE.Color(0x0c2340);
           edgeInkMat.color.setHex(0xe8f4ff);
-          edgeInkMat.opacity = 0.92;
           edgeAccentMat.color.setHex(0x63b3ff);
           contourLineMat.color.setHex(0x5ea3ff);
-          contourLineMat.opacity = 0.55;
+          compass.ringMat.color.setHex(0x5ea3ff);
+          heliodon.arcMat.color.setHex(0xf5c242);
           guideDashMat.color.setHex(0xf5c242);
           hemi.intensity = 0.75;
           sunLight.intensity = 0.65;
           solidMaterials.forEach((s) => {
+            s.mat.map = null;
             s.mat.color.setHex(s.bpHex);
             s.mat.transparent = true;
             s.mat.opacity = 0.88;
+            s.mat.needsUpdate = true;
           });
         } else if (mode === 'wireframe') {
           scene.background = new THREE.Color(0xf4f2ec);
           edgeInkMat.color.setHex(0x111315);
-          edgeInkMat.opacity = 0.95;
           edgeAccentMat.color.setHex(0x1648c4);
           contourLineMat.color.setHex(0x1648c4);
-          contourLineMat.opacity = 0.5;
+          compass.ringMat.color.setHex(0x1648c4);
+          heliodon.arcMat.color.setHex(0xd63324);
           guideDashMat.color.setHex(0xd63324);
           hemi.intensity = 1.1;
           sunLight.intensity = 0.25;
           solidMaterials.forEach((s) => {
+            s.mat.map = null;
             s.mat.color.setHex(s.wireHex);
             s.mat.transparent = false;
             s.mat.opacity = 1;
+            s.mat.needsUpdate = true;
           });
         } else {
           scene.background = new THREE.Color(0xf4f2ec);
           edgeInkMat.color.setHex(0x14171c);
-          edgeInkMat.opacity = 0.86;
           edgeAccentMat.color.setHex(0x1648c4);
           contourLineMat.color.setHex(0x1648c4);
-          contourLineMat.opacity = 0.36;
+          compass.ringMat.color.setHex(0x1648c4);
+          heliodon.arcMat.color.setHex(0xdda019);
           guideDashMat.color.setHex(0xd63324);
-          hemi.intensity = 0.95;
-          sunLight.intensity = 1.55;
+          hemi.intensity = 0.94;
+          sunLight.intensity = 1.58;
           solidMaterials.forEach((s) => {
+            s.mat.map = s.modelMap;
             s.mat.color.setHex(s.modelHex);
-            s.mat.transparent = (s.modelOp ?? 1) < 1;
-            s.mat.opacity = s.modelOp ?? 1;
+            s.mat.transparent = s.modelOp < 1;
+            s.mat.opacity = s.modelOp;
+            s.mat.needsUpdate = true;
           });
         }
       };
 
       const applySunAngle = (deg: number) => {
-        const rad = (deg * Math.PI) / 180;
-        const alt = Math.sin(rad) * 65 + 15;
-        const az = Math.round(70 + deg * 1.1);
-        sunLight.position.set(Math.cos(rad) * 22, Math.sin(rad) * 24 + 6, 14);
-        if (sunReadout) sunReadout.textContent = `ALT ${Math.round(alt)}° · AZ ${az}°`;
+        const { alt, az } = heliodon.setSunAngle(deg, sunLight);
+        if (sunReadout) sunReadout.textContent = `ALT ${alt}° · AZ ${az}°`;
       };
-
       applySunAngle(Number(sunRange?.value || 62));
       sunRange?.addEventListener('input', () => applySunAngle(Number(sunRange.value)), { signal });
 
-      // Sync blueprint mode automatically if global site theme switches to night/blueprint
       const syncSiteSky = () => {
         const isNight = document.documentElement.dataset.sky === 'night';
         applyRenderMode(isNight ? 'blueprint' : 'model');
@@ -583,11 +588,16 @@ const pavilions = [
       window.addEventListener('sunstead:sky-change', syncSiteSky, { signal });
 
       modeBtns.forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const m = (btn.dataset.bfMode || 'model') as RenderMode;
-          applyRenderMode(m);
-        }, { signal });
+        btn.addEventListener('click', () => applyRenderMode((btn.dataset.bfMode || 'model') as RenderMode), { signal });
       });
+
+      const toggleOrtho = () => {
+        const next = !stage.isOrtho();
+        stage.setOrtho(next);
+        orthoBtn?.setAttribute('aria-pressed', String(next));
+        if (projReadout) projReadout.textContent = next ? 'ORTHO // ISO AXON' : 'PERSP // 28°';
+      };
+      orthoBtn?.addEventListener('click', toggleOrtho, { signal });
 
       const toggleExplode = () => {
         exploded = !exploded;
@@ -595,27 +605,10 @@ const pavilions = [
       };
       explodeBtn?.addEventListener('click', toggleExplode, { signal });
 
-      // ===== CAMERA CHOREOGRAPHY =====
-      let selectedPav: string | null = null;
-      let hoveredPav: string | null = null;
-
-      const CAM_VIEWS: Record<string, { th: number; ph: number; r: number; look: [number, number, number] }> = {
-        overview: { th: 0.62, ph: 0.96, r: 23.5, look: [0, 1.1, 0.2] },
-        conservatory: { th: 0.35, ph: 1.0, r: 11.2, look: [-0.85, 1.5, -0.25] },
-        barn: { th: 0.78, ph: 1.02, r: 11.8, look: [4.2, 1.35, -1.6] },
-        silo: { th: -0.32, ph: 0.94, r: 12.6, look: [-2.6, 2.7, -2.1] },
-        archive: { th: 0.85, ph: 1.02, r: 11.2, look: [4.2, 1.1, 2.3] },
-        cistern: { th: -0.78, ph: 1.02, r: 10.8, look: [-4.6, 1.1, 0.9] },
-      };
-
-      let theta = CAM_VIEWS.overview.th;
-      let phi = CAM_VIEWS.overview.ph;
-      let radius = CAM_VIEWS.overview.r;
-      let targetTheta = theta;
-      let targetPhi = phi;
-      let targetRadius = radius;
-      const currentLook = new THREE.Vector3(...CAM_VIEWS.overview.look);
-      const desiredLook = currentLook.clone();
+      exportBtn?.addEventListener('click', () => {
+        const mode = this.dataset.renderMode || 'model';
+        stage.exportPng(`broadacre-farm-${mode}.png`);
+      }, { signal });
 
       const updateInspector = () => {
         const pav = selectedPav ? pavMap.get(selectedPav) : hoveredPav ? pavMap.get(hoveredPav) : null;
@@ -634,7 +627,7 @@ const pavilions = [
           if (inspRef) inspRef.textContent = 'SITE PLAN // 05 PAVILIONS';
           if (inspTitle) inspTitle.textContent = 'Broadacre Compound';
           if (inspDesc) {
-            inspDesc.textContent = 'A Frank Lloyd Wright × Bauhaus farm model on stepped topographic contours. Press [E] for an exploded axonometric section, [B] for cyanotype blueprint, or 1–5 to inspect any pavilion.';
+            inspDesc.textContent = 'A Frank Lloyd Wright × Bauhaus farm model on stepped limestone contours. Press [O] for true Isometric Axonometric, [E] to explode cantilevers, [B] for Cyanotype Blueprint, or 1–5 to inspect any pavilion.';
           }
           if (inspLink) inspLink.hidden = true;
           if (backBtn) backBtn.hidden = true;
@@ -644,11 +637,8 @@ const pavilions = [
 
       const focusPav = (id: string | null) => {
         selectedPav = id;
-        const v = id && CAM_VIEWS[id] ? CAM_VIEWS[id] : CAM_VIEWS.overview;
-        targetTheta = v.th;
-        targetPhi = v.ph;
-        targetRadius = v.r;
-        desiredLook.set(...v.look);
+        stage.setAutoRotatePaused(Boolean(id));
+        stage.focusView(id && CAM_VIEWS[id] ? CAM_VIEWS[id] : CAM_VIEWS.overview);
         updateInspector();
       };
 
@@ -672,7 +662,7 @@ const pavilions = [
         expandBtn?.setAttribute('aria-pressed', String(active));
         if (expandBtn) expandBtn.textContent = active ? 'Exit' : 'Expand';
         document.body.style.overflow = active ? 'hidden' : '';
-        resize();
+        stage.resize();
       };
       expandBtn?.addEventListener('click', () => setFullscreen(!this.classList.contains('is-fullscreen')), { signal });
 
@@ -684,7 +674,9 @@ const pavilions = [
           if (this.classList.contains('is-fullscreen')) setFullscreen(false);
           else if (selectedPav) focusPav(null);
         } else if (k === '0') focusPav(null);
+        else if (k === 'o') toggleOrtho();
         else if (k === 'e') toggleExplode();
+        else if (k === 'p') stage.exportPng(`broadacre-farm-${this.dataset.renderMode || 'model'}.png`);
         else if (k === 'm') applyRenderMode('model');
         else if (k === 'b') applyRenderMode('blueprint');
         else if (k === 'w') applyRenderMode('wireframe');
@@ -693,57 +685,6 @@ const pavilions = [
           if (p) focusPav(p.id);
         }
       }, { signal });
-
-      const raycaster = new THREE.Raycaster();
-      const pointer = new THREE.Vector2(-9, -9);
-      let dragging = false;
-      let dragDist = 0;
-      let lastX = 0;
-      let lastY = 0;
-
-      canvas.addEventListener('pointerdown', (e) => {
-        dragging = true; dragDist = 0; lastX = e.clientX; lastY = e.clientY;
-      }, { signal });
-      window.addEventListener('pointerup', () => { dragging = false; }, { signal });
-      canvas.addEventListener('pointermove', (e) => {
-        const rect = canvas.getBoundingClientRect();
-        pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-        pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
-        if (dragging) {
-          const dx = e.clientX - lastX;
-          const dy = e.clientY - lastY;
-          dragDist += Math.hypot(dx, dy);
-          lastX = e.clientX; lastY = e.clientY;
-          targetTheta -= dx * 0.006;
-          targetPhi = Math.max(0.35, Math.min(1.36, targetPhi - dy * 0.0045));
-        }
-      }, { signal });
-      canvas.addEventListener('wheel', (e) => {
-        e.preventDefault();
-        targetRadius = Math.max(9.5, Math.min(34, targetRadius + e.deltaY * 0.015));
-      }, { passive: false, signal });
-      canvas.addEventListener('click', () => {
-        if (dragDist > 6) return;
-        if (!hoveredPav) { if (selectedPav) focusPav(null); return; }
-        if (selectedPav === hoveredPav) {
-          const p = pavMap.get(hoveredPav);
-          if (p) window.location.href = p.href;
-          return;
-        }
-        focusPav(hoveredPav);
-      }, { signal });
-
-      const resize = () => {
-        const wrap = canvas.parentElement;
-        if (!wrap) return;
-        const w = wrap.clientWidth || 800;
-        const h = wrap.clientHeight || 540;
-        camera.aspect = w / h;
-        camera.updateProjectionMatrix();
-        renderer.setSize(w, h, false);
-      };
-      window.addEventListener('resize', resize, { signal });
-      resize();
 
       const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       const clock = new THREE.Clock();
@@ -754,10 +695,12 @@ const pavilions = [
 
         if (!reducedMotion) {
           rotorSpin.rotation.y = t * 1.25;
-          if (!selectedPav && !dragging) targetTheta += 0.00032;
+          heliodon.sunMarker.rotation.y = t * 0.8;
+          shimmerBars.forEach((bar, i) => {
+            bar.position.z = -5.6 + (((i * 1.9 + t * 0.55) % 12.6));
+          });
         }
 
-        // Smooth exploded axonometric animation
         const targetExplode = exploded ? 1 : 0;
         explodeProgress += (targetExplode - explodeProgress) * (reducedMotion ? 1 : 0.09);
         guideDashMat.opacity = explodeProgress * 0.85;
@@ -765,35 +708,23 @@ const pavilions = [
           ex.obj.position.y = ex.restY + ex.lift * explodeProgress;
         });
 
-        const ease = reducedMotion ? 1 : 0.085;
-        theta += (targetTheta - theta) * ease;
-        phi += (targetPhi - phi) * ease;
-        radius += (targetRadius - radius) * ease;
-        currentLook.lerp(desiredLook, ease);
+        stage.updateCamera(reducedMotion ? 1 : 0.085);
 
-        camera.position.set(
-          currentLook.x + radius * Math.sin(phi) * Math.sin(theta),
-          currentLook.y + radius * Math.cos(phi),
-          currentLook.z + radius * Math.sin(phi) * Math.cos(theta)
-        );
-        camera.lookAt(currentLook);
-
-        raycaster.setFromCamera(pointer, camera);
-        const hits = raycaster.intersectObjects(hitMeshes);
-        const nextHover = (hits[0]?.object?.userData?.pavId as string | undefined) || null;
+        const hit = stage.pickHit(hitMeshes);
+        const nextHover = (hit?.object?.userData?.pavId as string | undefined) || null;
         if (nextHover !== hoveredPav) {
           hoveredPav = nextHover;
-          canvas.style.cursor = hoveredPav ? 'pointer' : dragging ? 'grabbing' : 'grab';
+          canvas.style.cursor = hoveredPav ? 'pointer' : 'grab';
           if (!selectedPav) updateInspector();
         }
 
         pavilionGroups.forEach((p) => {
           const lifted = p.id === selectedPav || (!selectedPav && p.id === hoveredPav);
-          const targetY = lifted ? p.baseY + 0.16 : p.baseY;
+          const targetY = lifted ? p.baseY + 0.18 : p.baseY;
           p.group.position.y += (targetY - p.group.position.y) * 0.14;
         });
 
-        renderer.render(scene, camera);
+        renderer.render(scene, stage.getActiveCamera());
         this.rafId = requestAnimationFrame(tick);
       };
 
@@ -897,7 +828,7 @@ const pavilions = [
     color: var(--ink-soft);
     margin-right: 0.35rem;
   }
-  .bf-sun-ctrl input[type='range'] { width: 6.2rem; accent-color: var(--red); cursor: pointer; }
+  .bf-sun-ctrl input[type='range'] { width: 6rem; accent-color: var(--red); cursor: pointer; }
 
   .bf-viewport {
     position: relative;
