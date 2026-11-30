@@ -18,10 +18,12 @@ const { title, description, transitionName } = Astro.props;
 
     <div class="deck-workspace">
       <div class="deck-frame">
-        <div class="deck-pages"><slot /></div>
-        <canvas class="deck-chalk" hidden aria-label="Slide drawing annotation layer"></canvas>
-        <canvas class="deck-laser" hidden aria-hidden="true"></canvas>
-        <div class="deck-spotlight" hidden aria-hidden="true"></div>
+        <div class="deck-stage">
+          <div class="deck-pages"><slot /></div>
+          <canvas class="deck-chalk" hidden aria-label="Slide drawing annotation layer"></canvas>
+          <canvas class="deck-laser" hidden aria-hidden="true"></canvas>
+          <div class="deck-spotlight" hidden aria-hidden="true"></div>
+        </div>
 
         <!-- Floating Ink Palette (visible only in Draw [D] mode) -->
         <div class="chalk-palette font-mono-arch" hidden>
@@ -36,9 +38,10 @@ const { title, description, transitionName } = Astro.props;
         <!-- Branching Indicator Pill (auto-shown on slides with vertical deep-dives) -->
         <button type="button" class="branch-pill font-mono-arch" data-branch-pill hidden>↓ Deep Dive [↓]</button>
 
-        <!-- Draggable Picture-in-Picture Webcam Bubble [C] -->
+        <!-- Draggable Picture-in-Picture Webcam Bubble [C] (expands full-frame on Blackout [B]) -->
         <div class="pip-cam is-circle is-mirrored" data-pip-wrap data-size="md" hidden>
           <video class="pip-video" data-pip-video autoplay playsinline muted></video>
+          <button type="button" class="pip-stage-badge font-mono-arch" data-pip-stage-badge hidden>SPEAKER VIEW · PRESS [B] TO RETURN</button>
           <div class="pip-tools font-mono-arch">
             <button type="button" data-pip-shape title="Toggle circle / square">◯</button>
             <button type="button" data-pip-size title="Cycle size (S/M/L)">M</button>
@@ -82,10 +85,11 @@ const { title, description, transitionName } = Astro.props;
         <div class="slide-pips font-mono-arch" role="tablist" aria-label="Jump to slide"></div>
       </div>
       <div class="deck-actions">
+        <button type="button" class="font-mono-arch" data-fit-toggle aria-pressed="true" title="Lock 16:9 keynote fit scale so Presenter & Audience align pixel-for-pixel">Fit</button>
         <button type="button" class="font-mono-arch" data-laser-toggle aria-pressed="false" title="Virtual laser pointer (L)">Laser [L]</button>
         <button type="button" class="font-mono-arch" data-spot-toggle aria-pressed="false" title="Cursor spotlight mask (X)">Spot [X]</button>
         <button type="button" class="font-mono-arch" data-draw-toggle aria-pressed="false" title="Multi-color chalkboard (D)">Draw [D]</button>
-        <button type="button" class="font-mono-arch" data-cam-toggle aria-pressed="false" title="Toggle draggable PiP webcam bubble (C)">Cam [C]</button>
+        <button type="button" class="font-mono-arch" data-cam-toggle aria-pressed="false" title="Toggle synced PiP webcam bubble (C)">Cam [C]</button>
         <button type="button" class="font-mono-arch" data-spatial-toggle aria-pressed="false" title="Spatial Blueprint Canvas mode (M)">Canvas [M]</button>
         <button type="button" class="font-mono-arch" data-handout-toggle aria-pressed="false" title="Vertical scroll handout reader (V)">Handout [V]</button>
         <button type="button" class="font-mono-arch" data-notes-toggle aria-pressed="false" title="Speaker notes & timer (S)">Notes [S]</button>
@@ -118,12 +122,14 @@ const { title, description, transitionName } = Astro.props;
     private laserRaf?: number;
     private channel?: BroadcastChannel;
     private camStream?: MediaStream;
+    private fitObserver?: ResizeObserver;
 
     connectedCallback() {
       const slides = [...this.querySelectorAll<HTMLElement>('.deck-slide')];
       if (!slides.length) return;
 
       const frame = this.querySelector<HTMLElement>('.deck-frame')!;
+      const stageEl = this.querySelector<HTMLElement>('.deck-stage')!;
       const pagesWrap = this.querySelector<HTMLElement>('.deck-pages')!;
       const chalkCanvas = this.querySelector<HTMLCanvasElement>('.deck-chalk')!;
       const laserCanvas = this.querySelector<HTMLCanvasElement>('.deck-laser')!;
@@ -141,6 +147,7 @@ const { title, description, transitionName } = Astro.props;
       const timerResetBtn = this.querySelector<HTMLButtonElement>('[data-timer-reset]')!;
       const count = this.querySelector<HTMLElement>('.slide-count')!;
       const pipsWrap = this.querySelector<HTMLElement>('.slide-pips')!;
+      const fitBtn = this.querySelector<HTMLButtonElement>('[data-fit-toggle]')!;
       const laserBtn = this.querySelector<HTMLButtonElement>('[data-laser-toggle]')!;
       const spotBtn = this.querySelector<HTMLButtonElement>('[data-spot-toggle]')!;
       const drawBtn = this.querySelector<HTMLButtonElement>('[data-draw-toggle]')!;
@@ -150,6 +157,7 @@ const { title, description, transitionName } = Astro.props;
       const camBtn = this.querySelector<HTMLButtonElement>('[data-cam-toggle]')!;
       const pipWrap = this.querySelector<HTMLElement>('[data-pip-wrap]')!;
       const pipVideo = this.querySelector<HTMLVideoElement>('[data-pip-video]')!;
+      const pipStageBadge = this.querySelector<HTMLButtonElement>('[data-pip-stage-badge]')!;
       const pipShapeBtn = this.querySelector<HTMLButtonElement>('[data-pip-shape]')!;
       const pipSizeBtn = this.querySelector<HTMLButtonElement>('[data-pip-size]')!;
       const pipMirrorBtn = this.querySelector<HTMLButtonElement>('[data-pip-mirror]')!;
@@ -221,6 +229,35 @@ const { title, description, transitionName } = Astro.props;
       let spotlightMode = false;
       let blackout = false;
       let zoomed = false;
+      let fitMode = true;
+
+      const updateFitScale = () => {
+        if (!fitMode || overview || handout || spatial) {
+          stageEl.style.removeProperty('--fit-scale');
+          return;
+        }
+        const fw = frame.clientWidth || 1280;
+        const fh = frame.clientHeight || 720;
+        const scale = Math.min(fw / 1280, fh / 720);
+        stageEl.style.setProperty('--fit-scale', scale.toFixed(4));
+      };
+
+      const setFit = (active: boolean) => {
+        fitMode = active;
+        this.classList.toggle('is-fit', fitMode);
+        fitBtn.setAttribute('aria-pressed', String(fitMode));
+        updateFitScale();
+        if (drawingMode || (slideStrokes.get(current)?.length ?? 0) > 0) redrawChalk();
+      };
+      this.classList.add('is-fit');
+      this.fitObserver?.disconnect();
+      if (typeof ResizeObserver !== 'undefined') {
+        this.fitObserver = new ResizeObserver(() => {
+          updateFitScale();
+          if (spatial) updateSpatialCamera();
+        });
+        this.fitObserver.observe(frame);
+      }
 
       // ===== DUAL-WINDOW SYNC (BroadcastChannel + localStorage fallback + hello handshake) =====
       const senderId = Math.random().toString(36).slice(2, 9);
@@ -232,16 +269,91 @@ const { title, description, transitionName } = Astro.props;
         this.channel = undefined;
       }
 
-      const broadcastState = () => {
-        const payload = { type: 'sync', sender: senderId, slide: current, step: currentStep, blackout, spatial, ts: Date.now() };
-        try { this.channel?.postMessage(payload); } catch {}
-        try { localStorage.setItem(syncStorageKey, JSON.stringify(payload)); } catch {}
+      let remoteLaserActive = false;
+      let remoteSpotlightActive = false;
+      let lastPointerBroadcast = 0;
+      let lastChalkBroadcast = 0;
+      let pipNormX: number | null = null;
+      let pipNormY: number | null = null;
+
+      const postSync = (payload: Record<string, unknown>, persist = false) => {
+        const msg = { ...payload, sender: senderId, ts: Date.now() };
+        try { this.channel?.postMessage(msg); } catch {}
+        if (persist) {
+          try { localStorage.setItem(syncStorageKey, JSON.stringify(msg)); } catch {}
+        }
       };
 
-      const handleSyncMsg = (msg: { type?: string; sender?: string; slide?: number; step?: number; blackout?: boolean; spatial?: boolean } | null) => {
+      const broadcastState = () => {
+        postSync({ type: 'sync', slide: current, step: currentStep, blackout, spatial }, true);
+      };
+
+      const broadcastChalk = (slideIdx = current, immediate = true) => {
+        const now = performance.now();
+        if (!immediate && now - lastChalkBroadcast < 24) return;
+        lastChalkBroadcast = now;
+        postSync({ type: 'chalk', slide: slideIdx, strokes: slideStrokes.get(slideIdx) ?? [] }, immediate);
+      };
+
+      const handleSyncMsg = (msg: {
+        type?: string;
+        sender?: string;
+        slide?: number;
+        step?: number;
+        blackout?: boolean;
+        spatial?: boolean;
+        strokes?: Stroke[];
+        active?: boolean;
+        nx?: number | null;
+        ny?: number | null;
+        circle?: boolean;
+        size?: string;
+        mirrored?: boolean;
+      } | null) => {
         if (!msg || msg.sender === senderId) return;
         if (msg.type === 'hello') {
-          if (!isPresenterConsole) broadcastState();
+          if (!isPresenterConsole) {
+            broadcastState();
+            if ((slideStrokes.get(current)?.length ?? 0) > 0) broadcastChalk(current, true);
+            if (this.camStream) broadcastCamState();
+          }
+          return;
+        }
+        if (msg.type === 'cam-state') {
+          applyRemoteCamState(msg);
+          return;
+        }
+        if (msg.type === 'chalk' && typeof msg.slide === 'number' && Array.isArray(msg.strokes)) {
+          if (msg.strokes.length > 0) slideStrokes.set(msg.slide, msg.strokes);
+          else slideStrokes.delete(msg.slide);
+          if (msg.slide === current) {
+            chalkCanvas.hidden = !drawingMode && msg.strokes.length === 0;
+            chalkCanvas.style.pointerEvents = drawingMode ? 'auto' : 'none';
+            redrawChalk();
+          }
+          return;
+        }
+        if (msg.type === 'laser-toggle' && typeof msg.active === 'boolean') {
+          remoteLaserActive = msg.active;
+          syncLaserLoop();
+          return;
+        }
+        if (msg.type === 'laser-move' && typeof msg.nx === 'number' && typeof msg.ny === 'number') {
+          remoteLaserActive = true;
+          laserTrail.push({ nx: msg.nx, ny: msg.ny, ts: performance.now() });
+          syncLaserLoop();
+          return;
+        }
+        if (msg.type === 'spot-toggle' && typeof msg.active === 'boolean') {
+          remoteSpotlightActive = msg.active;
+          spotlightEl.hidden = !(spotlightMode || remoteSpotlightActive);
+          return;
+        }
+        if (msg.type === 'spot-move' && typeof msg.nx === 'number' && typeof msg.ny === 'number') {
+          remoteSpotlightActive = true;
+          spotlightEl.hidden = false;
+          spotlightEl.style.setProperty('--sx', `${(msg.nx * 100).toFixed(2)}%`);
+          spotlightEl.style.setProperty('--sy', `${(msg.ny * 100).toFixed(2)}%`);
           return;
         }
         if (msg.type !== 'sync') return;
@@ -333,8 +445,8 @@ const { title, description, transitionName } = Astro.props;
       const redrawChalk = () => {
         if (!chalkCtx) return;
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const w = frame.clientWidth || 800;
-        const h = frame.clientHeight || 450;
+        const w = stageEl.clientWidth || 1280;
+        const h = stageEl.clientHeight || 720;
         chalkCanvas.width = Math.round(w * dpr);
         chalkCanvas.height = Math.round(h * dpr);
         chalkCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -343,7 +455,7 @@ const { title, description, transitionName } = Astro.props;
           if (stroke.points.length < 2) continue;
           chalkCtx.beginPath();
           chalkCtx.strokeStyle = resolveColor(stroke.colorVar);
-          chalkCtx.lineWidth = 3.2;
+          chalkCtx.lineWidth = 4;
           chalkCtx.lineCap = 'round';
           chalkCtx.lineJoin = 'round';
           chalkCtx.moveTo(stroke.points[0].x * w, stroke.points[0].y * h);
@@ -382,6 +494,7 @@ const { title, description, transitionName } = Astro.props;
         const list = slideStrokes.get(current) ?? [];
         list.push(currentStroke);
         slideStrokes.set(current, list);
+        broadcastChalk(current, true);
       }, { signal });
 
       chalkCanvas.addEventListener('pointermove', (e) => {
@@ -389,27 +502,37 @@ const { title, description, transitionName } = Astro.props;
         const rect = chalkCanvas.getBoundingClientRect();
         currentStroke.points.push({ x: (e.clientX - rect.left) / rect.width, y: (e.clientY - rect.top) / rect.height });
         redrawChalk();
+        broadcastChalk(current, false);
       }, { signal });
 
-      window.addEventListener('pointerup', () => { currentStroke = null; }, { signal });
+      window.addEventListener('pointerup', () => {
+        if (currentStroke) {
+          currentStroke = null;
+          broadcastChalk(current, true);
+        }
+      }, { signal });
       undoDrawBtn.addEventListener('click', () => {
         const list = slideStrokes.get(current);
-        if (list?.length) { list.pop(); redrawChalk(); }
+        if (list?.length) { list.pop(); redrawChalk(); broadcastChalk(current, true); }
       }, { signal });
       clearDrawBtn.addEventListener('click', () => {
         slideStrokes.delete(current);
         redrawChalk();
+        broadcastChalk(current, true);
       }, { signal });
       drawBtn.addEventListener('click', () => setDrawing(!drawingMode), { signal });
 
-      // ===== VIRTUAL LASER POINTER [L] WITH FADING TRAIL =====
+      // ===== VIRTUAL LASER POINTER [L] WITH FADING TRAIL (NORMALIZED FOR DUAL-WINDOW SYNC) =====
       const laserCtx = laserCanvas.getContext('2d');
-      const laserTrail: Array<{ x: number; y: number; ts: number }> = [];
+      const laserTrail: Array<{ nx: number; ny: number; ts: number }> = [];
       const renderLaser = () => {
-        if (!laserMode || !laserCtx) return;
+        if ((!laserMode && !remoteLaserActive) || !laserCtx) {
+          this.laserRaf = undefined;
+          return;
+        }
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const w = frame.clientWidth || 800;
-        const h = frame.clientHeight || 450;
+        const w = stageEl.clientWidth || 1280;
+        const h = stageEl.clientHeight || 720;
         if (laserCanvas.width !== Math.round(w * dpr) || laserCanvas.height !== Math.round(h * dpr)) {
           laserCanvas.width = Math.round(w * dpr);
           laserCanvas.height = Math.round(h * dpr);
@@ -426,24 +549,38 @@ const { title, description, transitionName } = Astro.props;
           const age = 1 - (now - p1.ts) / 340;
           laserCtx.beginPath();
           laserCtx.strokeStyle = `rgba(235, 45, 35, ${Math.max(0, age * 0.72)})`;
-          laserCtx.lineWidth = Math.max(1.5, age * 5);
+          laserCtx.lineWidth = Math.max(2, age * 6);
           laserCtx.lineCap = 'round';
-          laserCtx.moveTo(p0.x, p0.y);
-          laserCtx.lineTo(p1.x, p1.y);
+          laserCtx.moveTo(p0.nx * w, p0.ny * h);
+          laserCtx.lineTo(p1.nx * w, p1.ny * h);
           laserCtx.stroke();
         }
         const tip = laserTrail[laserTrail.length - 1];
         if (tip && now - tip.ts < 300) {
-          const grad = laserCtx.createRadialGradient(tip.x, tip.y, 1, tip.x, tip.y, 15);
+          const tx = tip.nx * w;
+          const ty = tip.ny * h;
+          const grad = laserCtx.createRadialGradient(tx, ty, 1, tx, ty, 18);
           grad.addColorStop(0, 'rgba(255, 255, 255, 0.98)');
           grad.addColorStop(0.28, 'rgba(240, 50, 38, 0.95)');
           grad.addColorStop(1, 'rgba(240, 50, 38, 0)');
           laserCtx.fillStyle = grad;
           laserCtx.beginPath();
-          laserCtx.arc(tip.x, tip.y, 15, 0, Math.PI * 2);
+          laserCtx.arc(tx, ty, 18, 0, Math.PI * 2);
           laserCtx.fill();
         }
         this.laserRaf = requestAnimationFrame(renderLaser);
+      };
+
+      const syncLaserLoop = () => {
+        const active = laserMode || remoteLaserActive;
+        laserCanvas.hidden = !active;
+        if (active) {
+          if (!this.laserRaf) this.laserRaf = requestAnimationFrame(renderLaser);
+        } else {
+          cancelAnimationFrame(this.laserRaf || 0);
+          this.laserRaf = undefined;
+          laserTrail.length = 0;
+        }
       };
 
       const setLaser = (active: boolean) => {
@@ -452,26 +589,31 @@ const { title, description, transitionName } = Astro.props;
           if (drawingMode) setDrawing(false);
           setSpotlight(false);
         }
-        laserCanvas.hidden = !laserMode;
         laserBtn.setAttribute('aria-pressed', String(laserMode));
-        if (laserMode) {
-          cancelAnimationFrame(this.laserRaf || 0);
-          this.laserRaf = requestAnimationFrame(renderLaser);
-        } else {
-          cancelAnimationFrame(this.laserRaf || 0);
-          laserTrail.length = 0;
-        }
+        syncLaserLoop();
+        postSync({ type: 'laser-toggle', active: laserMode }, true);
       };
       frame.addEventListener('pointermove', (e) => {
-        const rect = frame.getBoundingClientRect();
-        const x = e.clientX - rect.left;
-        const y = e.clientY - rect.top;
+        if (!laserMode && !spotlightMode) return;
+        const rect = stageEl.getBoundingClientRect();
+        const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+        const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height)));
+        const now = performance.now();
+        const shouldSend = now - lastPointerBroadcast >= 16;
         if (laserMode) {
-          laserTrail.push({ x, y, ts: performance.now() });
+          laserTrail.push({ nx, ny, ts: now });
+          if (shouldSend) {
+            lastPointerBroadcast = now;
+            postSync({ type: 'laser-move', nx, ny }, false);
+          }
         }
         if (spotlightMode) {
-          spotlightEl.style.setProperty('--sx', `${x}px`);
-          spotlightEl.style.setProperty('--sy', `${y}px`);
+          spotlightEl.style.setProperty('--sx', `${(nx * 100).toFixed(2)}%`);
+          spotlightEl.style.setProperty('--sy', `${(ny * 100).toFixed(2)}%`);
+          if (shouldSend) {
+            lastPointerBroadcast = now;
+            postSync({ type: 'spot-move', nx, ny }, false);
+          }
         }
       }, { signal });
       laserBtn.addEventListener('click', () => setLaser(!laserMode), { signal });
@@ -483,16 +625,23 @@ const { title, description, transitionName } = Astro.props;
           if (drawingMode) setDrawing(false);
           if (laserMode) setLaser(false);
         }
-        spotlightEl.hidden = !spotlightMode;
+        spotlightEl.hidden = !(spotlightMode || remoteSpotlightActive);
         spotBtn.setAttribute('aria-pressed', String(spotlightMode));
+        postSync({ type: 'spot-toggle', active: spotlightMode }, true);
       };
       spotBtn.addEventListener('click', () => setSpotlight(!spotlightMode), { signal });
 
-      // ===== BLACKOUT / PAUSE CURTAIN [B] =====
+      // ===== BLACKOUT / PAUSE CURTAIN [B] (OR FULL-FRAME SPEAKER CAM WHEN CAM IS ON) =====
+      const updateCamFullStage = () => {
+        const camFull = blackout && Boolean(this.camStream);
+        pipWrap.classList.toggle('is-cam-full', camFull);
+        pipStageBadge.hidden = !camFull;
+      };
       const setBlackout = (active: boolean, emit = true) => {
         blackout = active;
         blackoutEl.hidden = !blackout;
         blackoutBtn.setAttribute('aria-pressed', String(blackout));
+        updateCamFullStage();
         if (emit) broadcastState();
       };
       blackoutBtn.addEventListener('click', () => setBlackout(!blackout), { signal });
@@ -649,6 +798,7 @@ const { title, description, transitionName } = Astro.props;
           applySteps(slide, current === i ? currentStep : 999, spatial);
         });
         updateSpatialCamera();
+        updateFitScale();
         if (emit) broadcastState();
       };
 
@@ -667,6 +817,7 @@ const { title, description, transitionName } = Astro.props;
           if (overview) slide.setAttribute('tabindex', '0');
           else slide.removeAttribute('tabindex');
         });
+        updateFitScale();
       };
 
       const setHandout = (active: boolean) => {
@@ -686,6 +837,7 @@ const { title, description, transitionName } = Astro.props;
           applySteps(slide, current === i ? currentStep : 999, handout);
         });
         renderNotes();
+        updateFitScale();
       };
 
       const applyPresentState = (active: boolean) => {
@@ -864,19 +1016,52 @@ const { title, description, transitionName } = Astro.props;
         else stepUpBranch();
       }, { signal });
 
-      // ===== DRAGGABLE PIP WEBCAM BUBBLE [C] =====
-      const stopCam = () => {
+      // ===== DRAGGABLE & SYNCED PIP WEBCAM BUBBLE [C] =====
+      const PIP_SIZES = ['sm', 'md', 'lg'] as const;
+
+      const broadcastCamState = () => {
+        postSync({
+          type: 'cam-state',
+          active: Boolean(this.camStream),
+          circle: pipWrap.classList.contains('is-circle'),
+          size: pipWrap.dataset.size || 'md',
+          mirrored: pipWrap.classList.contains('is-mirrored'),
+          nx: pipNormX,
+          ny: pipNormY,
+        }, true);
+      };
+
+      const applyPipPosition = (nx: number | null, ny: number | null) => {
+        pipNormX = nx;
+        pipNormY = ny;
+        if (nx === null || ny === null) {
+          pipWrap.style.left = '';
+          pipWrap.style.top = '';
+          pipWrap.style.right = '';
+          pipWrap.style.bottom = '';
+          return;
+        }
+        pipWrap.style.left = `${(nx * 100).toFixed(2)}%`;
+        pipWrap.style.top = `${(ny * 100).toFixed(2)}%`;
+        pipWrap.style.right = 'auto';
+        pipWrap.style.bottom = 'auto';
+      };
+
+      const stopCam = (emit = true) => {
         this.camStream?.getTracks().forEach((t) => t.stop());
         this.camStream = undefined;
         pipVideo.srcObject = null;
         pipWrap.hidden = true;
         camBtn.setAttribute('aria-pressed', 'false');
         camBtn.textContent = 'Cam [C]';
+        updateCamFullStage();
+        if (emit) broadcastCamState();
       };
 
-      const toggleCam = async () => {
+      const startCam = async (emit = true) => {
         if (this.camStream) {
-          stopCam();
+          updateCamFullStage();
+          if (emit) broadcastCamState();
           return;
         }
         if (!navigator.mediaDevices?.getUserMedia) {
@@ -885,7 +1070,7 @@ const { title, description, transitionName } = Astro.props;
         }
         try {
           const stream = await navigator.mediaDevices.getUserMedia({
-            video: { width: { ideal: 640 }, height: { ideal: 640 }, facingMode: 'user' },
+            video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' },
             audio: false,
           });
           if (signal.aborted) { stream.getTracks().forEach((t) => t.stop()); return; }
@@ -894,34 +1079,71 @@ const { title, description, transitionName } = Astro.props;
           pipWrap.hidden = false;
           camBtn.setAttribute('aria-pressed', 'true');
           camBtn.textContent = 'Cam On [C]';
+          updateCamFullStage();
+          if (emit) broadcastCamState();
         } catch {
           camBtn.textContent = 'Cam Denied';
           setTimeout(() => { if (!this.camStream) camBtn.textContent = 'Cam [C]'; }, 2200);
         }
       };
 
+      const toggleCam = async () => {
+        if (this.camStream) stopCam(true);
+        else await startCam(true);
+      };
+
+      const applyRemoteCamState = (msg: {
+        active?: boolean;
+        circle?: boolean;
+        size?: string;
+        mirrored?: boolean;
+        nx?: number | null;
+        ny?: number | null;
+      }) => {
+        if (typeof msg.circle === 'boolean') {
+          pipWrap.classList.toggle('is-circle', msg.circle);
+          pipShapeBtn.textContent = msg.circle ? '◯' : '▢';
+        }
+        if (typeof msg.size === 'string') {
+          pipWrap.dataset.size = msg.size;
+          pipSizeBtn.textContent = msg.size.toUpperCase();
+        }
+        if (typeof msg.mirrored === 'boolean') {
+          pipWrap.classList.toggle('is-mirrored', msg.mirrored);
+        }
+        if (msg.nx !== undefined && msg.ny !== undefined) {
+          applyPipPosition(msg.nx, msg.ny);
+        }
+        if (msg.active === true && !this.camStream) void startCam(false);
+        else if (msg.active === false && this.camStream) stopCam(false);
+      };
+
       camBtn.addEventListener('click', () => void toggleCam(), { signal });
-      pipCloseBtn.addEventListener('click', stopCam, { signal });
+      pipCloseBtn.addEventListener('click', () => stopCam(true), { signal });
+      pipStageBadge.addEventListener('click', () => setBlackout(false), { signal });
       pipShapeBtn.addEventListener('click', () => {
         const isCircle = pipWrap.classList.toggle('is-circle');
         pipShapeBtn.textContent = isCircle ? '◯' : '▢';
+        broadcastCamState();
       }, { signal });
-      const PIP_SIZES = ['sm', 'md', 'lg'] as const;
       pipSizeBtn.addEventListener('click', () => {
         const cur = (pipWrap.dataset.size || 'md') as (typeof PIP_SIZES)[number];
         const nxt = PIP_SIZES[(PIP_SIZES.indexOf(cur) + 1) % PIP_SIZES.length];
         pipWrap.dataset.size = nxt;
         pipSizeBtn.textContent = nxt.toUpperCase();
+        broadcastCamState();
       }, { signal });
       pipMirrorBtn.addEventListener('click', () => {
         pipWrap.classList.toggle('is-mirrored');
+        broadcastCamState();
       }, { signal });
 
-      // Drag PiP bubble anywhere inside .deck-frame
+      // Drag PiP bubble anywhere inside .deck-frame (stored as normalized % for dual-window sync)
       let pipDragging = false;
       let pipOffX = 0;
       let pipOffY = 0;
       pipWrap.addEventListener('pointerdown', (e) => {
+        if (pipWrap.classList.contains('is-cam-full')) return;
         if (e.target instanceof Element && e.target.closest('button')) return;
         pipDragging = true;
         const rect = pipWrap.getBoundingClientRect();
@@ -936,15 +1158,21 @@ const { title, description, transitionName } = Astro.props;
         const h = pipWrap.offsetHeight;
         const x = Math.max(10, Math.min(fRect.width - w - 10, e.clientX - fRect.left - pipOffX));
         const y = Math.max(10, Math.min(fRect.height - h - 10, e.clientY - fRect.top - pipOffY));
-        pipWrap.style.left = `${x}px`;
-        pipWrap.style.top = `${y}px`;
-        pipWrap.style.right = 'auto';
-        pipWrap.style.bottom = 'auto';
+        applyPipPosition(x / Math.max(1, fRect.width), y / Math.max(1, fRect.height));
+        const now = performance.now();
+        if (now - lastPointerBroadcast >= 24) {
+          lastPointerBroadcast = now;
+          broadcastCamState();
+        }
       }, { signal });
-      pipWrap.addEventListener('pointerup', () => { pipDragging = false; }, { signal });
+      pipWrap.addEventListener('pointerup', () => {
+        if (pipDragging) {
+          pipDragging = false;
+          broadcastCamState();
+        }
+      }, { signal });
 
-
-
+      fitBtn.addEventListener('click', () => setFit(!fitMode), { signal });
       previous.addEventListener('click', stepBackward, { signal });
       next.addEventListener('click', stepForward, { signal });
       notesBtn.addEventListener('click', () => { notesOpen = !notesOpen; renderNotes(); }, { signal });
@@ -998,8 +1226,8 @@ const { title, description, transitionName } = Astro.props;
           if (k === '1') { setInk('red'); return; }
           if (k === '2') { setInk('blue'); return; }
           if (k === '3') { setInk('ochre'); return; }
-          if (k === 'z') { event.preventDefault(); const list = slideStrokes.get(current); if (list?.length) { list.pop(); redrawChalk(); } return; }
-          if (k === 'c') { event.preventDefault(); slideStrokes.delete(current); redrawChalk(); return; }
+          if (k === 'z') { event.preventDefault(); const list = slideStrokes.get(current); if (list?.length) { list.pop(); redrawChalk(); broadcastChalk(current, true); } return; }
+          if (k === 'c') { event.preventDefault(); slideStrokes.delete(current); redrawChalk(); broadcastChalk(current, true); return; }
         }
         if (event.key === 'Escape') {
           if (blackout) { event.preventDefault(); setBlackout(false); return; }
@@ -1030,6 +1258,7 @@ const { title, description, transitionName } = Astro.props;
       }, { signal });
 
       showFromHash(true);
+      updateFitScale();
       if (isPresenterConsole) {
         try { this.channel?.postMessage({ type: 'hello', sender: senderId }); } catch {}
       }
@@ -1042,6 +1271,7 @@ const { title, description, transitionName } = Astro.props;
       window.clearInterval(this.timerInterval);
       window.clearInterval(this.clockInterval);
       cancelAnimationFrame(this.laserRaf || 0);
+      this.fitObserver?.disconnect();
       this.camStream?.getTracks().forEach((t) => t.stop());
       this.channel?.close();
       document.body.style.overflow = '';
@@ -1124,6 +1354,35 @@ const { title, description, transitionName } = Astro.props;
     border-top: 3px solid var(--blue);
     border-bottom: 1px solid var(--hair);
     overflow: hidden;
+  }
+  .deck-stage {
+    position: relative;
+    width: 100%;
+    height: 100%;
+  }
+  /* Canonical 1280x720 Keynote Fit Stage: identical layout & coordinates across Presenter + Audience */
+  slide-viewer.is-fit:not(.is-overview):not(.is-handout):not(.is-spatial) .deck-stage {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: 1280px;
+    height: 720px;
+    transform: translate(-50%, -50%) scale(var(--fit-scale, 1));
+    transform-origin: center center;
+  }
+  slide-viewer.is-fit:not(.is-overview):not(.is-handout):not(.is-spatial) .deck-pages :global(.deck-slide) {
+    padding: 3.1rem 3.5rem;
+    gap: 1.35rem;
+    overflow: hidden;
+  }
+  slide-viewer.is-fit:not(.is-overview):not(.is-handout):not(.is-spatial) .deck-pages :global(:is(h1, h2)) {
+    font-size: 3.7rem;
+    line-height: 1.04;
+  }
+  slide-viewer.is-fit:not(.is-overview):not(.is-handout):not(.is-spatial) .deck-pages :global(p),
+  slide-viewer.is-fit:not(.is-overview):not(.is-handout):not(.is-spatial) .deck-pages :global(ul) {
+    font-size: 1.2rem;
+    line-height: 1.5;
   }
   .deck-pages { width: 100%; height: 100%; transition: transform 0.35s var(--ease-arch); }
   .deck-chalk, .deck-laser {
@@ -1303,12 +1562,43 @@ const { title, description, transitionName } = Astro.props;
     cursor: grab;
     touch-action: none;
     user-select: none;
+    transition: width 0.32s var(--ease-arch), height 0.32s var(--ease-arch), border-radius 0.32s var(--ease-arch);
   }
   .pip-cam:active { cursor: grabbing; }
   .pip-cam.is-circle { border-radius: 50%; }
   .pip-cam[data-size='sm'] { width: 125px; height: 125px; }
   .pip-cam[data-size='md'] { width: 175px; height: 175px; }
   .pip-cam[data-size='lg'] { width: 235px; height: 235px; }
+  .pip-cam.is-cam-full {
+    inset: 0 !important;
+    left: 0 !important;
+    top: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    border: 0;
+    border-radius: 0 !important;
+    z-index: 22;
+    cursor: default;
+    box-shadow: none;
+  }
+  .pip-stage-badge {
+    position: absolute;
+    top: 0.9rem;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 2;
+    padding: 0.32rem 0.75rem;
+    background: rgba(10, 12, 16, 0.72);
+    color: #fff;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: 999px;
+    font-size: 0.64rem;
+    letter-spacing: 0.08em;
+    cursor: pointer;
+  }
+  .pip-stage-badge:hover { background: var(--red); border-color: var(--red); }
   .pip-video {
     width: 100%;
     height: 100%;
@@ -1338,7 +1628,8 @@ const { title, description, transitionName } = Astro.props;
     border-radius: 999px;
   }
   .pip-tools button:hover { background: var(--red); }
-  .deck-actions button[data-cam-toggle] {
+  .deck-actions button[data-cam-toggle],
+  .deck-actions button[data-fit-toggle] {
     font-size: .64rem;
     text-transform: uppercase;
     border-color: var(--hair);

@@ -1,10 +1,208 @@
 ---
-import CollectionIndex from '../../components/CollectionIndex.astro';
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import SectionHeading from '../../components/SectionHeading.astro';
 import { games } from '../../data/games';
 import { sitePath } from '../../lib/site';
 
-const entries = games.map(game => ({
-  ...game, href: sitePath('games/' + game.slug), meta: game.genre, action: 'Play game', transitionName: `game-title-${game.slug}`,
-}));
+const description = 'Zero-backend browser toys, architectural puzzles, and daily seeded challenges.';
 ---
-<CollectionIndex title="Games" description="Small games to play in your browser." {entries} />
+<BaseLayout title="Games · Atelier" {description}>
+  <SectionHeading title="Static Arcade" {description} />
+
+  <section class="arcade-grid" aria-label="Playable browser games">
+    {games.map((game, idx) => (
+      <a href={sitePath('games/' + game.slug)} class="arcade-card">
+        <div class="card-preview" style={`--accent:${game.accent};`} aria-hidden="true">
+          <span class="preview-num font-mono-arch">0{idx + 1}</span>
+          {game.daily && <span class="daily-pill font-mono-arch">DAILY SEED</span>}
+
+          {game.slug === 'sungrid' && (
+            <svg viewBox="0 0 180 110" class="preview-svg">
+              <g stroke="currentColor" stroke-width="1.2" fill="none" opacity="0.35">
+                <rect x="46" y="14" width="20" height="20" /><rect x="70" y="14" width="20" height="20" />
+                <rect x="94" y="14" width="20" height="20" /><rect x="118" y="14" width="20" height="20" />
+                <rect x="46" y="38" width="20" height="20" /><rect x="118" y="38" width="20" height="20" />
+                <rect x="46" y="62" width="20" height="20" /><rect x="118" y="62" width="20" height="20" />
+                <rect x="46" y="86" width="20" height="20" /><rect x="70" y="86" width="20" height="20" />
+                <rect x="94" y="86" width="20" height="20" /><rect x="118" y="86" width="20" height="20" />
+              </g>
+              <rect x="70" y="38" width="20" height="20" fill="var(--ochre)" opacity="0.85" />
+              <rect x="94" y="38" width="20" height="20" fill="var(--red)" opacity="0.85" />
+              <rect x="70" y="62" width="20" height="20" fill="#3B82A0" opacity="0.85" />
+              <rect x="94" y="62" width="20" height="20" fill="var(--blue)" opacity="0.85" />
+            </svg>
+          )}
+
+          {game.slug === 'cantilever' && (
+            <svg viewBox="0 0 180 110" class="preview-svg">
+              <line x1="22" y1="96" x2="158" y2="96" stroke="currentColor" stroke-width="1.5" />
+              <rect x="52" y="82" width="76" height="12" fill="currentColor" />
+              <rect x="58" y="68" width="66" height="12" fill="var(--red)" />
+              <rect x="64" y="54" width="54" height="12" fill="var(--blue)" />
+              <rect x="64" y="40" width="54" height="12" fill="var(--ochre)" />
+              <rect x="86" y="24" width="46" height="12" fill="none" stroke="var(--red)" stroke-width="1.6" stroke-dasharray="3 2" />
+            </svg>
+          )}
+
+          {game.slug === 'lightwell' && (
+            <svg viewBox="0 0 180 110" class="preview-svg">
+              <rect x="34" y="14" width="112" height="82" fill="none" stroke="currentColor" stroke-width="1.2" opacity="0.35" />
+              <rect x="84" y="46" width="16" height="16" fill="currentColor" />
+              <polyline points="34,30 70,30 70,78 122,78 122,30 146,30" fill="none" stroke="var(--ochre)" stroke-width="2.6" stroke-linecap="round" />
+              <line x1="64" y1="24" x2="76" y2="36" stroke="var(--blue)" stroke-width="2.4" />
+              <line x1="64" y1="72" x2="76" y2="84" stroke="var(--blue)" stroke-width="2.4" />
+              <line x1="116" y1="84" x2="128" y2="72" stroke="var(--blue)" stroke-width="2.4" />
+              <line x1="116" y1="36" x2="128" y2="24" stroke="var(--blue)" stroke-width="2.4" />
+            </svg>
+          )}
+        </div>
+
+        <div class="card-body">
+          <div class="card-top font-mono-arch">
+            <span style={`color:${game.accent};`}>{game.genre}</span>
+            <span
+              class="best-badge"
+              data-best-key={game.storageKey}
+              data-best-unit={game.scoreUnit}
+            >
+              NO RECORD YET
+            </span>
+          </div>
+          <h2 class="card-title font-display" transition:name={`game-title-${game.slug}`}>{game.title}</h2>
+          <p class="card-desc">{game.description}</p>
+          <div class="card-foot font-mono-arch">
+            <span class="card-controls">{game.controls}</span>
+            <span class="card-cta" style={`color:${game.accent};`}>Play →</span>
+          </div>
+        </div>
+      </a>
+    ))}
+  </section>
+</BaseLayout>
+
+<script>
+  function hydrateArcadeScores() {
+    document.querySelectorAll<HTMLElement>('[data-best-key]').forEach((el) => {
+      const key = el.dataset.bestKey;
+      const unit = el.dataset.bestUnit || '';
+      if (!key) return;
+      try {
+        const val = Number(localStorage.getItem(key) || 0);
+        if (val > 0) {
+          el.textContent = `BEST: ${val} ${unit}`.toUpperCase();
+          el.classList.add('has-record');
+        }
+      } catch {}
+    });
+  }
+  document.addEventListener('astro:page-load', hydrateArcadeScores);
+</script>
+
+<style>
+  .arcade-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr));
+    gap: 1.5rem;
+    padding-top: 1.5rem;
+  }
+  .arcade-card {
+    display: flex;
+    flex-direction: column;
+    border: 1.5px solid var(--hair-strong);
+    background: var(--bg);
+    text-decoration: none;
+    color: var(--ink);
+    transition: transform 0.18s ease, border-color 0.18s ease;
+  }
+  .arcade-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--ink);
+  }
+  .card-preview {
+    position: relative;
+    height: 150px;
+    background: var(--bg-elev);
+    border-bottom: 1px solid var(--hair);
+    display: grid;
+    place-items: center;
+    padding: 0.75rem;
+  }
+  .preview-num {
+    position: absolute;
+    top: 0.6rem;
+    left: 0.75rem;
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: var(--accent);
+  }
+  .daily-pill {
+    position: absolute;
+    top: 0.55rem;
+    right: 0.7rem;
+    font-size: 0.62rem;
+    padding: 0.15rem 0.45rem;
+    border: 1px solid var(--accent);
+    color: var(--accent);
+    background: var(--bg);
+  }
+  .preview-svg {
+    width: 100%;
+    height: 100%;
+    max-width: 210px;
+    color: var(--ink);
+  }
+  .card-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    padding: 1.1rem 1.2rem 1.2rem;
+  }
+  .card-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    font-size: 0.68rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .best-badge {
+    color: var(--mute);
+    font-size: 0.64rem;
+  }
+  .best-badge.has-record {
+    color: var(--ink);
+    font-weight: 700;
+  }
+  .card-title {
+    font-size: 1.7rem;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    margin: 0.35rem 0 0.45rem;
+    line-height: 1.05;
+  }
+  .card-desc {
+    font-size: 0.9rem;
+    line-height: 1.5;
+    color: var(--ink-soft);
+    margin: 0 0 1rem;
+    flex: 1;
+  }
+  .card-foot {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    padding-top: 0.75rem;
+    border-top: 1px solid var(--hair);
+    font-size: 0.68rem;
+  }
+  .card-controls {
+    color: var(--mute);
+  }
+  .card-cta {
+    font-weight: 700;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+</style>

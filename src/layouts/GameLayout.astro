@@ -1,10 +1,75 @@
 ---
 import BaseLayout from './BaseLayout.astro';
 import SectionHeading from '../components/SectionHeading.astro';
-interface Props { title: string; description: string; slug?: string; }
+import { games } from '../data/games';
+import { sitePath } from '../lib/site';
+
+interface Props {
+  title: string;
+  description: string;
+  slug?: string;
+}
 const { title, description, slug } = Astro.props;
 ---
 <BaseLayout title={title + ' · Games · Atelier'} {description} itemTitle={title}>
+  <nav class="game-crumb font-mono-arch" aria-label="Arcade switcher">
+    <a class="crumb-back" href={sitePath('games')}>← All Games</a>
+    <div class="crumb-pills">
+      {games.map((g) => (
+        <a
+          href={sitePath('games/' + g.slug)}
+          aria-current={g.slug === slug ? 'page' : undefined}
+          class="crumb-pill"
+        >
+          {g.title}
+        </a>
+      ))}
+    </div>
+  </nav>
   <SectionHeading {title} {description} titleTransitionName={slug ? `game-title-${slug}` : undefined} />
   <slot />
 </BaseLayout>
+
+<style>
+  .game-crumb {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.6rem 1rem;
+    padding-bottom: 1rem;
+    margin-bottom: 1.25rem;
+    border-bottom: 1px solid var(--hair);
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+  .crumb-back {
+    color: var(--mute);
+    text-decoration: none;
+  }
+  .crumb-back:hover {
+    color: var(--ink);
+    text-decoration: underline;
+  }
+  .crumb-pills {
+    display: flex;
+    gap: 0.35rem;
+    flex-wrap: wrap;
+  }
+  .crumb-pill {
+    padding: 0.25rem 0.6rem;
+    border: 1px solid var(--hair);
+    color: var(--ink-soft);
+    text-decoration: none;
+  }
+  .crumb-pill:hover {
+    background: var(--bg-elev);
+    color: var(--ink);
+  }
+  .crumb-pill[aria-current='page'] {
+    background: var(--ink);
+    color: var(--bg);
+    border-color: var(--ink);
+  }
+</style>

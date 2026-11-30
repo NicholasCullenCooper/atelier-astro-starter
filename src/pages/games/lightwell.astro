@@ -1,0 +1,9 @@
+---
+import GameLayout from '../../layouts/GameLayout.astro';
+import LightwellGame from '../../components/LightwellGame';
+import { games } from '../../data/games';
+const game = games.find(({ slug }) => slug === 'lightwell')!;
+---
+<GameLayout title={game.title} description={game.description} slug={game.slug}>
+  <LightwellGame client:load />
+</GameLayout>

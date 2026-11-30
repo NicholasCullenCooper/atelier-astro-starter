@@ -3,97 +3,277 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 import SectionHeading from '../../components/SectionHeading.astro';
 import resources from '../../data/resources.json';
 
-const description = 'Setup guides, references, and bookmarks worth keeping.';
+const description = 'Setup guides, references, CLI snippets, and open-source tools worth keeping.';
 const categories = ['All', ...new Set(resources.map((r) => r.category))];
+const types = ['All', ...new Set(resources.map((r) => r.type || 'Guide'))];
+const allTags = [...new Set(resources.flatMap((r) => r.tags || []))].sort();
+const essentials = resources.filter((r) => r.essential);
 ---
 <BaseLayout title="Resources · Atelier" {description}>
   <SectionHeading title="Resources" {description}>
     <button class="text-action" type="button" data-add-resource hidden>+ Add resource</button>
   </SectionHeading>
-  <resource-directory>
+
+  <resource-directory data-view="list">
+    <!-- Localhost-only "+ Add resource" exporter -->
     <form class="add-resource-form" hidden>
       <div class="add-grid">
         <input type="text" name="title" placeholder="Title (e.g. Shiki syntax highlighting)" required />
         <input type="text" name="provider" placeholder="Provider (e.g. Astro, MDN)" required />
         <input type="url" name="url" placeholder="https://…" required />
-        <input type="text" name="category" placeholder="Category (e.g. Websites)" required />
+        <input type="text" name="category" placeholder="Category (e.g. Websites, 3D & Graphics)" required />
+        <select name="type" aria-label="Resource type">
+          <option value="Guide">Guide</option>
+          <option value="Tool">Tool</option>
+          <option value="Library">Library</option>
+          <option value="Reference">Reference</option>
+        </select>
+        <input type="text" name="pricing" placeholder="License / Cost (e.g. OSS / Free)" value="OSS / Free" />
+        <input type="text" name="tags" placeholder="Tags (comma-separated, e.g. astro, css)" />
+        <input type="text" name="snippet" placeholder="Optional CLI or config snippet…" />
       </div>
-      <textarea name="note" rows="2" placeholder="Short setup note or why it’s worth bookmarking…" required></textarea>
+      <textarea name="note" rows="2" placeholder="Why it’s worth keeping or setup gotcha…" required></textarea>
       <div class="add-actions">
+        <label class="essential-check font-mono-arch">
+          <input type="checkbox" name="essential" /> Essential stack pick
+        </label>
         <button class="text-action" type="submit">Add &amp; download resources.json</button>
         <button class="text-action" type="button" data-cancel-add>Cancel</button>
         <small>Save the downloaded file as <code>src/data/resources.json</code> to commit it.</small>
       </div>
     </form>
 
+    <!-- Pinned Essential Stack Shelf -->
+    {essentials.length > 0 && (
+      <section class="essentials-shelf" aria-label="Essential stack">
+        <div class="shelf-head font-mono-arch">
+          <span>★ ESSENTIAL WORKBENCH</span>
+          <span>{essentials.length} CORE PICKS</span>
+        </div>
+        <div class="essentials-grid">
+          {essentials.map((item) => (
+            <div class="essential-card">
+              <div class="ess-meta font-mono-arch">
+                <span>{item.provider}</span>
+                <span>{item.type}</span>
+              </div>
+              <a class="ess-title font-display" href={item.url}>{item.title} →</a>
+              {item.snippet && (
+                <div class="snippet-bar font-mono-arch">
+                  <code>{item.snippet}</code>
+                  <button type="button" class="copy-snippet" data-snippet={item.snippet}>Copy</button>
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </section>
+    )}
+
     <div class="directory">
-      <aside class="directory-tools" aria-label="Find a resource" hidden>
-        <label class="eyebrow" for="find">Find a task [/]</label>
-        <div class="search-box"><input type="search" id="find" placeholder="Try “slides” or “Python”…" autocomplete="off" aria-controls="entries"></div>
-        <div class="subject-filter" role="group" aria-label="Filter by subject">
+      <aside class="directory-tools" aria-label="Filter resources" hidden>
+        <label class="eyebrow" for="find">Find a resource [/]</label>
+        <div class="search-box">
+          <input type="search" id="find" placeholder="Try “astro”, “threejs”, “uv”…" autocomplete="off" aria-controls="entries" />
+        </div>
+
+        <button type="button" class="ess-toggle font-mono-arch" data-essential-toggle aria-pressed="false">
+          ★ Essentials only
+        </button>
+
+        <div class="filter-label font-mono-arch">Category</div>
+        <div class="subject-filter" role="group" aria-label="Filter by category">
           {categories.map((cat) => (
             <button type="button" data-subject={cat} aria-pressed={cat === 'All' ? 'true' : 'false'}>
-              {cat === 'All' ? 'All resources' : cat}
+              {cat === 'All' ? 'All categories' : cat}
             </button>
           ))}
         </div>
-        <button class="small-link" type="button" id="reset" hidden>Clear filters</button>
+
+        <div class="filter-label font-mono-arch">Format</div>
+        <div class="pill-filter" role="group" aria-label="Filter by format">
+          {types.map((t) => (
+            <button type="button" data-type={t} aria-pressed={t === 'All' ? 'true' : 'false'}>
+              {t}
+            </button>
+          ))}
+        </div>
+
+        <div class="filter-label font-mono-arch">Topics</div>
+        <div class="pill-filter" role="group" aria-label="Filter by topic tag">
+          {allTags.map((tag) => (
+            <button type="button" data-tag={tag} aria-pressed="false">#{tag}</button>
+          ))}
+        </div>
+
+        <button class="small-link" type="button" id="reset" hidden>Clear all filters</button>
       </aside>
+
       <section class="entries" id="entries" aria-label="Resource index">
-        <div class="index-head"><span class="count" role="status" id="count">{resources.length} resources</span></div>
-        {resources.map((item) => (
-          <article class="resource" data-category={item.category} data-keywords={item.keywords || ''} id={item.id}>
-            <div class="entry-head">
-              <a class="entry-title" href={item.url}>{item.title}</a>
-              <span class="provider">{item.provider}</span>
-            </div>
-            <details>
-              <summary>Setup note</summary>
-              <div class="resource-note">
-                <p>{item.note}</p>
-                <a class="ink-link" href={item.url}>{item.cta || 'Open guide'}</a>
+        <div class="index-head">
+          <span class="count" role="status" id="count">{resources.length} resources</span>
+          <div class="view-switch font-mono-arch" role="group" aria-label="Switch layout">
+            <button type="button" data-view-btn="list" aria-pressed="true">List</button>
+            <button type="button" data-view-btn="grid" aria-pressed="false">Grid</button>
+          </div>
+        </div>
+
+        <div class="entries-wrap">
+          {resources.map((item) => (
+            <article
+              class="resource"
+              data-category={item.category}
+              data-type={item.type || 'Guide'}
+              data-essential={item.essential ? 'true' : 'false'}
+              data-tags={(item.tags || []).join(',')}
+              id={item.id}
+            >
+              <div class="entry-head">
+                <div class="entry-title-row">
+                  {item.essential && <span class="star-mark" title="Essential pick" aria-label="Essential">★</span>}
+                  <a class="entry-title" href={item.url}>{item.title}</a>
+                </div>
+                <div class="entry-badges font-mono-arch">
+                  <span class="badge-provider">{item.provider}</span>
+                  <span class="badge-type">{item.type || 'Guide'}</span>
+                  {item.pricing && <span class="badge-price">{item.pricing}</span>}
+                </div>
               </div>
-            </details>
-          </article>
-        ))}
+
+              <p class="resource-summary">{item.note}</p>
+
+              {item.snippet && (
+                <div class="snippet-bar font-mono-arch">
+                  <code>{item.snippet}</code>
+                  <button type="button" class="copy-snippet" data-snippet={item.snippet}>Copy</button>
+                </div>
+              )}
+
+              <div class="entry-foot font-mono-arch">
+                <div class="tag-row">
+                  {(item.tags || []).map((t) => (
+                    <span class="tag-chip">#{t}</span>
+                  ))}
+                </div>
+                <div class="foot-actions">
+                  <a class="ink-link" href={item.url}>{item.cta || 'Open guide'} →</a>
+                  <button type="button" class="copy-note" data-permalink={item.id}>Copy link</button>
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+
         <p id="no-matches" hidden>No resources match. Try a different word or clear the filters.</p>
       </section>
     </div>
     <p class="sr-only" role="status" id="copy-status"></p>
   </resource-directory>
 </BaseLayout>
+
 <script>
   import '../../scripts/resources.js';
 </script>
+
 <style>
   resource-directory { display: block; }
-  .add-resource-form { margin-top: 1.25rem; padding: 1rem; border: 1px solid var(--hair-strong); border-radius: 14px; background: var(--bg-elev); display: grid; gap: 0.75rem; }
+  .add-resource-form { margin-top: 1.25rem; padding: 1.1rem; border: 1.5px solid var(--hair-strong); background: var(--bg-elev); display: grid; gap: 0.75rem; }
   .add-resource-form[hidden] { display: none; }
   .add-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 0.6rem; }
-  .add-resource-form input, .add-resource-form textarea { padding: 0.5rem 0.65rem; border: 1px solid var(--hair); background: var(--bg); font-size: 0.88rem; }
-  .add-actions { display: flex; flex-wrap: wrap; gap: 0.7rem 1rem; align-items: baseline; }
-  .add-actions small { flex-basis: 100%; color: var(--mute); font-size: 0.82rem; }
-  .directory { display: grid; grid-template-columns: minmax(12rem, 1fr) minmax(0, 3fr); gap: clamp(1.5rem, 5vw, 5rem); padding-top: 1.5rem; }
+  .add-resource-form input, .add-resource-form select, .add-resource-form textarea {
+    padding: 0.5rem 0.65rem; border: 1px solid var(--hair); background: var(--bg); color: var(--ink); font-size: 0.86rem;
+  }
+  .add-actions { display: flex; flex-wrap: wrap; gap: 0.7rem 1rem; align-items: center; }
+  .essential-check { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.72rem; color: var(--ink-soft); }
+  .add-actions small { flex-basis: 100%; color: var(--mute); font-size: 0.8rem; }
+
+  .essentials-shelf { margin-top: 1.25rem; padding: 1rem 1.1rem; border: 1px solid var(--hair-strong); background: var(--bg-elev); }
+  .shelf-head { display: flex; justify-content: space-between; font-size: 0.68rem; letter-spacing: 0.06em; color: var(--blue); margin-bottom: 0.75rem; font-weight: 700; }
+  .essentials-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0.75rem; }
+  .essential-card { padding: 0.75rem 0.85rem; border: 1px solid var(--hair); background: var(--bg); display: flex; flex-direction: column; gap: 0.45rem; }
+  .ess-meta { display: flex; justify-content: space-between; font-size: 0.64rem; color: var(--mute); text-transform: uppercase; }
+  .ess-title { font-size: 0.98rem; font-weight: 700; line-height: 1.2; text-decoration: none; color: var(--ink); }
+  .ess-title:hover { text-decoration: underline; }
+
+  .directory { display: grid; grid-template-columns: minmax(13rem, 1fr) minmax(0, 3.2fr); gap: clamp(1.5rem, 4.5vw, 4rem); padding-top: 1.75rem; }
   .directory-tools[hidden] + .entries { grid-column: 1 / -1; }
-  .eyebrow, .provider, .count { font: .78rem 'JetBrains Mono', monospace; color: var(--mute); }
-  .search-box input { width: 100%; padding: .6rem .15rem; margin: .25rem 0 .75rem; border-bottom: 1px solid var(--hair-strong); }
-  .subject-filter { display: flex; flex-direction: column; align-items: start; gap: .15rem; }
-  .subject-filter button { padding: .35rem .7rem; border-left: 2px solid transparent; font-size: .88rem; }
-  .subject-filter button[aria-pressed="true"] { border-color: var(--blue); background: var(--bg-elev); color: var(--ink); font-weight: 600; }
-  #reset, :global(.copy-note), .ink-link { color: var(--blue); font-size: .85rem; text-decoration: underline; text-underline-offset: .2em; }
-  #reset { margin-top: .7rem; }
-  .index-head { padding-bottom: .6rem; border-bottom: 1px solid var(--hair); }
-  .resource { padding-block: 1rem; border-bottom: 1px solid var(--hair); scroll-margin-top: 7rem; }
-  .entry-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .25rem 1rem; }
-  .entry-title { font: 700 clamp(1.25rem, 2.1vw, 1.7rem)/1.18 'Space Grotesk', sans-serif; letter-spacing: -.035em; }
+  .eyebrow, .count { font: 0.76rem 'JetBrains Mono', monospace; color: var(--mute); }
+  .search-box input { width: 100%; padding: 0.55rem 0.15rem; margin: 0.25rem 0 0.85rem; border-bottom: 1px solid var(--hair-strong); background: transparent; color: var(--ink); }
+  .ess-toggle { width: 100%; text-align: left; padding: 0.42rem 0.65rem; border: 1px solid var(--hair); font-size: 0.72rem; text-transform: uppercase; margin-bottom: 0.9rem; color: var(--ink-soft); }
+  .ess-toggle[aria-pressed='true'] { background: var(--ochre); border-color: var(--ochre); color: #141413; font-weight: 700; }
+  .filter-label { font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--mute); margin: 0.9rem 0 0.4rem; }
+  .subject-filter { display: flex; flex-direction: column; align-items: start; gap: 0.12rem; }
+  .subject-filter button { padding: 0.3rem 0.65rem; border-left: 2px solid transparent; font-size: 0.86rem; color: var(--ink-soft); }
+  .subject-filter button[aria-pressed='true'] { border-color: var(--blue); background: var(--bg-elev); color: var(--ink); font-weight: 600; }
+  .pill-filter { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+  .pill-filter button { font: 0.68rem 'JetBrains Mono', monospace; padding: 0.22rem 0.5rem; border: 1px solid var(--hair); color: var(--ink-soft); }
+  .pill-filter button[aria-pressed='true'] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+  #reset { margin-top: 1rem; color: var(--red); font-size: 0.82rem; text-decoration: underline; text-underline-offset: 0.2em; }
+
+  .index-head { display: flex; justify-content: space-between; align-items: center; padding-bottom: 0.65rem; border-bottom: 1px solid var(--hair-strong); }
+  .view-switch { display: flex; gap: 0.25rem; }
+  .view-switch button { font-size: 0.68rem; text-transform: uppercase; padding: 0.22rem 0.55rem; border: 1px solid var(--hair); color: var(--ink-soft); }
+  .view-switch button[aria-pressed='true'] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+
+  .entries-wrap { display: flex; flex-direction: column; }
+  resource-directory[data-view='grid'] .entries-wrap {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+    gap: 1rem;
+    padding-top: 1rem;
+  }
+
+  .resource { padding-block: 1.1rem; border-bottom: 1px solid var(--hair); scroll-margin-top: 7rem; display: flex; flex-direction: column; gap: 0.55rem; }
+  resource-directory[data-view='grid'] .resource {
+    padding: 1rem;
+    border: 1px solid var(--hair-strong);
+    background: var(--bg-elev);
+  }
+  .resource[hidden] { display: none; }
+  .entry-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 0.35rem 1rem; }
+  .entry-title-row { display: inline-flex; align-items: baseline; gap: 0.4rem; }
+  .star-mark { color: var(--ochre); font-size: 0.9rem; }
+  .entry-title { font: 700 clamp(1.15rem, 1.85vw, 1.48rem)/1.18 'Space Grotesk', sans-serif; letter-spacing: -0.03em; color: var(--ink); text-decoration: none; }
   .entry-title:hover { text-decoration: underline; }
-  summary { color: var(--blue); font-size: .85rem; margin-top: .45rem; width: fit-content; }
-  .resource-note { color: var(--ink-soft); margin: .65rem 0 .2rem; border-left: 2px solid var(--blue); padding-left: 1rem; max-width: 65ch; }
-  .resource-note p { margin-bottom: .4rem; }
-  :global(.copy-note), :global(.copy-manual) { display: block; margin-top: .4rem; }
-  :global(.copy-manual) { width: 100%; border: 1px solid var(--hair); padding: .3rem; }
-  #no-matches { padding: 1.5rem 0; }
-  @media (max-width: 44rem) {
+  .entry-badges { display: flex; gap: 0.4rem; flex-wrap: wrap; font-size: 0.66rem; text-transform: uppercase; }
+  .badge-provider { color: var(--ink); font-weight: 600; }
+  .badge-type { color: var(--blue); }
+  .badge-price { color: var(--mute); }
+
+  .resource-summary { margin: 0; font-size: 0.9rem; line-height: 1.5; color: var(--ink-soft); max-width: 68ch; }
+
+  .snippet-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.38rem 0.6rem;
+    border: 1px solid var(--hair);
+    background: var(--bg);
+    font-size: 0.72rem;
+    overflow-x: auto;
+  }
+  .snippet-bar code { color: var(--ink); white-space: nowrap; }
+  .copy-snippet {
+    font: 0.64rem 'JetBrains Mono', monospace;
+    text-transform: uppercase;
+    padding: 0.16rem 0.45rem;
+    border: 1px solid var(--hair-strong);
+    color: var(--ink-soft);
+    flex-shrink: 0;
+  }
+  .copy-snippet:hover { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+
+  .entry-foot { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem; margin-top: auto; padding-top: 0.25rem; font-size: 0.7rem; }
+  .tag-row { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+  .tag-chip { color: var(--mute); }
+  .foot-actions { display: flex; gap: 0.85rem; align-items: center; }
+  .ink-link, .copy-note { color: var(--blue); text-decoration: underline; text-underline-offset: 0.2em; font-size: 0.72rem; }
+  .copy-note { color: var(--mute); }
+  .copy-note:hover { color: var(--ink); }
+  #no-matches { padding: 1.5rem 0; color: var(--mute); }
+
+  @media (max-width: 48rem) {
     .directory { grid-template-columns: 1fr; }
     .subject-filter { flex-direction: row; flex-wrap: wrap; }
   }
